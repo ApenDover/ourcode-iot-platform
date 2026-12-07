@@ -1,6 +1,7 @@
 package ts.andrey.iotcommon.service;
 
 import com.nashkod.avro.DeviceEventError;
+import com.nashkod.avro.ErrorSource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.avro.specific.SpecificRecordBase;
 import org.apache.commons.collections4.CollectionUtils;
@@ -11,6 +12,7 @@ import org.apache.kafka.clients.producer.RecordMetadata;
 import org.springframework.kafka.core.KafkaTemplate;
 import ts.andrey.iotcommon.exception.IotException;
 import ts.andrey.iotcommon.metrics.GlobalKafkaMetrics;
+import ts.andrey.iotcommon.utils.ErrorSourceUtil;
 import ts.andrey.iotcommon.utils.MessageDltBuilder;
 
 import java.util.List;
@@ -24,13 +26,16 @@ public abstract class AbstractKafkaProducer {
     private final GlobalKafkaMetrics globalKafkaMetrics;
     private final NewTopic deviceDlt;
     private final NewTopic deviceEventDlt;
+    private final ErrorSource errorSource;
 
     protected AbstractKafkaProducer(KafkaTemplate<String, SpecificRecordBase> kafkaTemplate,
-                                    GlobalKafkaMetrics globalKafkaMetrics, NewTopic deviceDlt, NewTopic deviceEventDlt) {
+                                    GlobalKafkaMetrics globalKafkaMetrics, NewTopic deviceDlt, NewTopic deviceEventDlt,
+                                    String applicationName) {
         this.kafkaTemplate = kafkaTemplate;
         this.globalKafkaMetrics = globalKafkaMetrics;
         this.deviceDlt = deviceDlt;
         this.deviceEventDlt = deviceEventDlt;
+        this.errorSource = ErrorSourceUtil.fromApplicationName(applicationName);
     }
 
     protected CompletableFuture<List<RecordMetadata>> baseSend(
@@ -53,7 +58,7 @@ public abstract class AbstractKafkaProducer {
                         })
                         .exceptionallyCompose(ex -> {
                             try {
-                                final var errorMessage = MessageDltBuilder.getMessage(messageRecord.value(), ex);
+                                final var errorMessage = MessageDltBuilder.getMessage(messageRecord.value(), ex, errorSource);
                                 if (errorMessage instanceof DeviceEventError deviceEventError) {
                                     return dltSend(new ProducerRecord<>(deviceEventDlt.name(), deviceEventError));
                                 }

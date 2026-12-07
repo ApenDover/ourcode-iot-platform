@@ -15,7 +15,6 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.springframework.kafka.listener.BatchListenerFailedException;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.MessageListenerContainer;
-import org.springframework.stereotype.Service;
 import ts.andrey.iotcommon.service.KafkaProducer;
 
 import java.io.PrintWriter;
@@ -23,16 +22,17 @@ import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Ошибка, вылетевшая из batch-listener'а: весь батч уходит в DLT, offset коммитится.
+ * Записи, которые не удалось десериализовать (value == null из ErrorHandlingDeserializer), в DLT не попадут —
+ * их тела нет, они только логируются.
+ */
 @Slf4j
-@Service
 @RequiredArgsConstructor
 class SimpleBatchErrorHandler implements CommonErrorHandler {
 
     private final KafkaProducer kafkaDltProducerImpl;
-
-    private static final String DEVICE_SERVICE = "deviceservice";
-    private static final String DEVICE_COLLECT = "devicecollector";
-    private static final String EVENT_COLLECTOR = "eventcollector";
+    private final ErrorSource applicationErrorSource;
 
     @Override
     public void handleBatch(Exception thrownException, ConsumerRecords<?, ?> data,
@@ -43,63 +43,43 @@ class SimpleBatchErrorHandler implements CommonErrorHandler {
         final var rootMessage = rootCause.getMessage();
         final var rootStackTrace = getStackTraceAsString(rootCause);
 
-        if (thrownException instanceof BatchListenerFailedException blfe) {
-            ConsumerRecord<?, ?> failedRecord = blfe.getRecord();
-            if (failedRecord != null) {
-                try {
-                    var errorMessage = createDltMessage(
-                            failedRecord.value(),
-                            rootMessage,
-                            rootStackTrace
-                    );
-                    kafkaDltProducerImpl.send(List.of(errorMessage))
-                            .whenComplete((_, ex) -> {
-                                if (ex != null) {
-                                    log.error("Не удалось отправить в DLT: " + ex.getMessage());
-                                } else {
-                                    log.info("Отправлено сообщение в DLT topic");
-                                }
-                            });
-                } catch (Exception e) {
-                    log.error("Не удалось создать DLT сообщение: " + e.getMessage());
-                }
-            }
+        final List<ConsumerRecord<?, ?>> failed = new ArrayList<>();
+        if (thrownException instanceof BatchListenerFailedException blfe && blfe.getRecord() != null) {
+            failed.add(blfe.getRecord());
         } else {
-            try {
-                final var errorMessages = new ArrayList<SpecificRecordBase>();
+            data.forEach(failed::add);
+        }
 
-                for (ConsumerRecord<?, ?> record : data) {
-                    var errorMessage = createDltMessage(
-                            record.value(),
-                            rootMessage,
-                            rootStackTrace
-                    );
-                    errorMessages.add(errorMessage);
-                }
-
-                kafkaDltProducerImpl.send(errorMessages)
-                        .whenComplete((_, ex) -> {
-                            if (ex != null) {
-                                log.error("Не удалось отправить батч в DLT: " + ex.getMessage());
-                            } else {
-                                log.info("Отправлено {} сообщений в DLT topic", errorMessages.size());
-                            }
-                        });
-
-            } catch (Exception e) {
-                log.error("Не удалось создать DLT сообщения: " + e.getMessage());
+        final var errorMessages = new ArrayList<SpecificRecordBase>();
+        for (ConsumerRecord<?, ?> record : failed) {
+            final var errorMessage = createDltMessage(record, rootMessage, rootStackTrace);
+            if (errorMessage != null) {
+                errorMessages.add(errorMessage);
             }
+        }
+
+        try {
+            kafkaDltProducerImpl.send(errorMessages).join();
+            log.info("Отправлено {} сообщений в DLT topic", errorMessages.size());
+        } catch (Exception e) {
+            log.error("Не удалось отправить батч из {} сообщений в DLT", errorMessages.size(), e);
         }
     }
 
-    private SpecificRecordBase createDltMessage(Object originalMessage, String message, String stackTrace) {
-        var errorMeta = ErrorMeta.newBuilder()
-                .setErrorSource(getSystemByStackTrace(stackTrace))
+    private SpecificRecordBase createDltMessage(ConsumerRecord<?, ?> record, String message, String stackTrace) {
+        final var originalMessage = record.value();
+        if (originalMessage == null) {
+            log.error("Запись {}-{}@{} без тела (не десериализована), в DLT не отправляется",
+                    record.topic(), record.partition(), record.offset());
+            return null;
+        }
+        final var errorMeta = ErrorMeta.newBuilder()
+                .setErrorSource(resolveErrorSource(stackTrace))
                 .setReason(message != null && !message.isBlank() ? message : "Unknown error")
                 .setStackTrace(stackTrace)
                 .build();
 
-        long receivedAt = System.currentTimeMillis();
+        final long receivedAt = System.currentTimeMillis();
 
         if (originalMessage instanceof Device avroDevice) {
             return DeviceError.newBuilder()
@@ -107,15 +87,16 @@ class SimpleBatchErrorHandler implements CommonErrorHandler {
                     .setErrorMeta(errorMeta)
                     .setReceivedAt(receivedAt)
                     .build();
-        } else if (originalMessage instanceof DeviceEvent avroEvent) {
+        }
+        if (originalMessage instanceof DeviceEvent avroEvent) {
             return DeviceEventError.newBuilder()
                     .setFailedEvent(avroEvent)
                     .setErrorMeta(errorMeta)
                     .setReceivedAt(receivedAt)
                     .build();
-        } else {
-            throw new IllegalArgumentException("Unsupported message type: " + originalMessage.getClass());
         }
+        log.error("Неподдерживаемый тип сообщения для DLT: {}", originalMessage.getClass());
+        return null;
     }
 
     private Throwable getRootCause(Throwable throwable) {
@@ -133,17 +114,20 @@ class SimpleBatchErrorHandler implements CommonErrorHandler {
         return sw.toString();
     }
 
-    private ErrorSource getSystemByStackTrace(String stackTrace) {
-        if (stackTrace.contains(DEVICE_COLLECT)) {
+    private ErrorSource resolveErrorSource(String stackTrace) {
+        if (applicationErrorSource != ErrorSource.UNKNOWN) {
+            return applicationErrorSource;
+        }
+        if (stackTrace.contains("devicecollector")) {
             return ErrorSource.DEVICE_COLLECTOR;
         }
-        if (stackTrace.contains(EVENT_COLLECTOR)) {
+        if (stackTrace.contains("eventcollector")) {
             return ErrorSource.EVENT_COLLECTOR;
         }
-        if (stackTrace.contains(DEVICE_SERVICE)) {
+        if (stackTrace.contains("deviceservice")) {
             return ErrorSource.DEVICE_SERVICE;
         }
-        return null;
+        return ErrorSource.UNKNOWN;
     }
 
 }

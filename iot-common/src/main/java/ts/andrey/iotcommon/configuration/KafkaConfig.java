@@ -45,10 +45,10 @@ public class KafkaConfig {
 
     @Bean
     public NewTopic deviceEventTopic() {
+        // поток событий: compact по ключу deviceId оставил бы только последнее событие каждого устройства
         return TopicBuilder.name(deviceEventsTopic)
                 .partitions(deviceEventsPartition)
                 .replicas(deviceEventsReplicas)
-                .compact()
                 .build();
     }
 

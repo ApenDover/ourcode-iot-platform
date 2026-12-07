@@ -8,7 +8,8 @@
       "type": {
         "type": "enum",
         "name": "ErrorSource",
-        "symbols": ["EVENT_COLLECTOR", "DEVICE_SERVICE", "DEVICE_COLLECTOR"]
+        "symbols": ["EVENT_COLLECTOR", "DEVICE_SERVICE", "DEVICE_COLLECTOR", "UNKNOWN"],
+        "default": "UNKNOWN"
       }
     },
     {
