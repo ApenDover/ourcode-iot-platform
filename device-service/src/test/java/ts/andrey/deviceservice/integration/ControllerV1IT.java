@@ -134,7 +134,8 @@ class ControllerV1IT extends BaseIntegrationTest {
         headersUpdate.setContentType(MediaType.APPLICATION_JSON);
         final var entityUpdate = new HttpEntity<>(requestUpdate, headersUpdate);
 
-        final var responseUpdate = sendRequest("/api/v1/devices/DEV-001/version", HttpMethod.PATCH, entityUpdate, DeviceVersionResponse.class);
+        final var responseUpdate = sendRequest("/api/v1/devices/DEV-001/version", HttpMethod.PATCH,
+                entityUpdate, DeviceVersionResponse.class);
 
         // THEN ASSERT RESPONSE
         final var bodyUpdate = responseUpdate.getBody();
@@ -175,7 +176,8 @@ class ControllerV1IT extends BaseIntegrationTest {
         headers.setContentType(MediaType.APPLICATION_JSON);
         final var entity = new HttpEntity<>(request, headers);
 
-        final var response = sendRequest("/api/v1/devices/DEV-001/version/rollback", HttpMethod.POST, entity, DeviceVersionResponse.class);
+        final var response = sendRequest("/api/v1/devices/DEV-001/version/rollback", HttpMethod.POST,
+                entity, DeviceVersionResponse.class);
 
         // THEN ASSERT RESPONSE
         final var body = response.getBody();
@@ -221,7 +223,8 @@ class ControllerV1IT extends BaseIntegrationTest {
         assertNotNull(body);
         assertEquals("DEV-002", body.getDeviceId());
         assertEquals("SENSOR", body.getDeviceType());
-        assertEquals(1763847335950L, body.getCreatedAt());
+        final var stored = deviceRepository.findByDeviceId("DEV-002").orElseThrow();
+        assertEquals(stored.getCreatedAt().toEpochMilli(), body.getCreatedAt());
         assertEquals("meta-text-two", body.getMeta());
         assertEquals(0, body.getEtag());
         assertEquals("0.0.1", body.getVersion());

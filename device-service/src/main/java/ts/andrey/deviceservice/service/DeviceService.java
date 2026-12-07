@@ -9,7 +9,12 @@ import java.util.List;
 
 public interface DeviceService {
 
-    Device updateVersion(String deviceId, Long etag, String updateVersion, DeviceStatus deviceStatus);
+    /**
+     * Атомарно меняет версию и статус, если etag устройства равен expectedEtag и текущий статус
+     * не равен forbiddenStatus. Новый etag = expectedEtag + 1.
+     */
+    Device updateVersion(String deviceId, Long expectedEtag, String version,
+                         DeviceStatus newStatus, DeviceStatus forbiddenStatus);
 
     Device getDevice(String deviceId);
 

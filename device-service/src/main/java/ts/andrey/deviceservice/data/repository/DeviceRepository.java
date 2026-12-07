@@ -57,19 +57,28 @@ public interface DeviceRepository extends JpaRepository<DeviceEntity, String> {
                              @Param("appName") String appName,
                              @Param("deviceType") String deviceType);
 
-    @Modifying
+    /**
+     * Compare-and-swap версии: обновляет только если etag всё ещё равен ожидаемому
+     * и устройство не в запрещённом для перехода статусе.
+     *
+     * @return 1 — обновлено, 0 — устройство не найдено или изменено параллельно
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query("""
             UPDATE DeviceEntity d SET d.application = :appName,
-                d.etag = :etag,
+                d.etag = :expectedEtag + 1,
                 d.status = :status,
                 d.version = :version
             WHERE d.deviceId = :deviceId
+              AND COALESCE(d.etag, 0) = :expectedEtag
+              AND d.status <> :forbiddenStatus
             """)
-    int updateAndrey(@Param("deviceId") String deviceId,
-                     @Param("appName") String appName,
-                     @Param("etag") Long etag,
-                     @Param("status") DeviceStatus status,
-                     @Param("version") String version);
+    int compareAndSetVersion(@Param("deviceId") String deviceId,
+                             @Param("appName") String appName,
+                             @Param("expectedEtag") Long expectedEtag,
+                             @Param("status") DeviceStatus status,
+                             @Param("forbiddenStatus") DeviceStatus forbiddenStatus,
+                             @Param("version") String version);
 
 }

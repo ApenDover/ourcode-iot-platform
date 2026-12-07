@@ -132,7 +132,7 @@ paths:
       summary: Откат версии устройства (Компенсация SAGA)
       description: |
         Откатывает версию устройства к предыдущему значению и устанавливает статус READY.
-        Должен быть идемпотентным.
+        Идемпотентен: повтор уже выполненного отката (тот же etag и rollbackVersion) возвращает 200.
       operationId: rollbackDeviceVersion
       parameters:
         - $ref: '#/components/parameters/DeviceId'
@@ -153,6 +153,12 @@ paths:
           $ref: '#/components/responses/DeviceError'
         '404':
           $ref: '#/components/responses/DeviceError'
+        '409':
+          description: Etag не совпал или устройство уже в READY с другой версией
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/DeviceError'
 
 components:
   parameters:

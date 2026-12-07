@@ -94,7 +94,7 @@ app:
     logicTable: ${APP_SHARDINGSPHERE_LOGIC_TABLE:t_device}
     shardingColumn: ${APP_SHARDINGSPHERE_SHARDING_COLUMN:device_id}
     shardCount: ${APP_SHARDINGSPHERE_SHARD_COUNT:2}
-    algorithmExpression: ${APP_SHARDINGSPHERE_ALGORITHM_EXPRESSION:shard$->{Math.abs(device_id.hashCode()) %% %s}}
+    algorithmExpression: ${APP_SHARDINGSPHERE_ALGORITHM_EXPRESSION:shard$->{Math.abs(device_id.hashCode() %% %s)}}
   postgres:
     retry:
       max-attempts: ${APP_POSTGRES_RETRY_MAX_ATTEMPTS:3}

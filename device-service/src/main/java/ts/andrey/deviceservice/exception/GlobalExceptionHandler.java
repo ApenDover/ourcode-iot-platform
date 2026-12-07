@@ -9,6 +9,11 @@ import org.slf4j.MDC;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -46,13 +51,30 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler({
+            MethodArgumentNotValidException.class,
+            HttpMessageNotReadableException.class,
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            HandlerMethodValidationException.class
+    })
+    public ResponseEntity<DeviceError> handleBadRequest(Exception ex, HttpServletRequest request) {
+        log.warn("Некорректный запрос: {}", ex.getMessage());
+        return buildDeviceError(
+                HttpStatus.BAD_REQUEST,
+                "Bad request",
+                ex.getMessage(),
+                request.getRequestURI()
+        );
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<DeviceError> handleException(Exception ex, HttpServletRequest request) {
         log.error("Ошибка Exception: {}", ex.getMessage(), ex);
         return buildDeviceError(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Unexpected error",
-                ex.getMessage(),
+                "Внутренняя ошибка сервиса, подробности в логах по trace",
                 request.getRequestURI()
         );
     }
@@ -80,7 +102,7 @@ public class GlobalExceptionHandler {
         return buildDeviceError(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Database Error",
-                ex.getMessage(),
+                "Ошибка базы данных, подробности в логах по trace",
                 request.getDescription(false)
         );
     }
