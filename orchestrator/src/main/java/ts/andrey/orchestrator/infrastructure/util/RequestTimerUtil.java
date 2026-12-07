@@ -11,6 +11,8 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class RequestTimerUtil {
 
+    private static final double[] PERCENTILES = {0.5, 0.95, 0.99};
+
     private final MeterRegistry meterRegistry;
 
     public <T> T recordExternal(String service, String operation, String protocol, Supplier<T> supplier) {
@@ -30,7 +32,7 @@ public class RequestTimerUtil {
                 .description("External calls from orchestrator")
                 .tags("service", service, "operation", operation, "protocol", protocol, "outcome", outcome)
                 .publishPercentileHistogram()
-                .publishPercentiles(0.5, 0.95, 0.99)
+                .publishPercentiles(PERCENTILES)
                 .register(meterRegistry);
     }
 

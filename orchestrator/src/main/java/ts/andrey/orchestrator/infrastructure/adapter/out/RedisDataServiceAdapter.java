@@ -19,8 +19,13 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class RedisDataServiceAdapter implements RedisDataServicePort {
 
+    private static final String LOCK_SUFFIX = ":lock";
+
     @Value("${orchestrator.redis.ttl-minutes}")
     private int ttlMinutes;
+
+    @Value("${orchestrator.redis.lock-ttl-seconds:60}")
+    private int lockTtlSeconds;
 
     private final RedisTemplate<String, ApiV1DevicesDeviceIdVersionPost200Response> redisTemplate;
     private final OrchestratorMetrics orchestratorMetrics;
@@ -51,6 +56,38 @@ public class RedisDataServiceAdapter implements RedisDataServicePort {
         } catch (Exception e) {
             orchestratorMetrics.orchestratorRedisFailure();
             log.error("Redis недоступен", e);
+        }
+    }
+
+    /**
+     * При недоступном Redis запрос не блокируется (fail-open): идемпотентность деградирует,
+     * а защиту от двойного запуска саги даёт etag и статус UPDATING в device-service.
+     */
+    @Override
+    @Observed(name = "RedisReserve")
+    public boolean tryReserve(String idempotentKey) {
+        try {
+            final var reserved = redisTemplate.opsForValue().setIfAbsent(
+                    idempotentKey + LOCK_SUFFIX,
+                    new ApiV1DevicesDeviceIdVersionPost200Response(),
+                    Duration.ofSeconds(lockTtlSeconds)
+            );
+            return Boolean.TRUE.equals(reserved);
+        } catch (Exception e) {
+            orchestratorMetrics.orchestratorRedisFailure();
+            log.error("Redis недоступен, выполняю запрос без блокировки идемпотентности", e);
+            return true;
+        }
+    }
+
+    @Override
+    @Observed(name = "RedisRelease")
+    public void release(String idempotentKey) {
+        try {
+            redisTemplate.delete(idempotentKey + LOCK_SUFFIX);
+        } catch (Exception e) {
+            orchestratorMetrics.orchestratorRedisFailure();
+            log.error("Redis недоступен, блокировка снимется по TTL", e);
         }
     }
 

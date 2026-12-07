@@ -102,9 +102,11 @@ orchestrator:
     router-manager:
       host: router-manager-service
       port: 9092
+      deadline-ms: ${ORCHESTRATOR_ROUTER_MANAGER_DEADLINE_MS:5000}
   redis:
     enabled: ${ORCHESTRATOR_REDIS_ENABLED:true}
     ttl-minutes: 5
+    lock-ttl-seconds: ${ORCHESTRATOR_REDIS_LOCK_TTL_SECONDS:60}
 
 logging:
   level:

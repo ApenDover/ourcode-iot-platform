@@ -70,7 +70,7 @@ public abstract class BaseIntegrationTest {
             .withPassword("test")
             .dependsOn(REDIS)
             .withNetwork(NETWORK)
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("postgres"));
+            .withNetworkAliases("postgres");
 
     @Container
     static final GenericContainer<?> KEYCLOAK;
@@ -79,7 +79,7 @@ public abstract class BaseIntegrationTest {
         try {
             KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.3")
                     .withNetwork(NETWORK)
-                    .withCreateContainerCmdModifier(cmd -> cmd.withName("keycloak"))
+                    .withNetworkAliases("keycloak")
                     .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", KEYCLOAK_ADMIN)
                     .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", KEYCLOAK_PASSWORD)
                     .withEnv("KC_DB", "postgres")

@@ -18,11 +18,11 @@ public class OAuth2RequestInterceptor implements RequestInterceptor {
 
     @Override
     public void apply(RequestTemplate template) {
+        // пробрасываем JWT пользователя в device-service/event-service; анонимная аутентификация
+        // тоже isAuthenticated() == true, поэтому проверяется именно тип токена
         final var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.isAuthenticated()) {
-            JwtAuthenticationToken jwtToken = (JwtAuthenticationToken) authentication;
-            String tokenValue = jwtToken.getToken().getTokenValue();
-            template.header("Authorization", "Bearer " + tokenValue);
+        if (authentication instanceof JwtAuthenticationToken jwtToken && jwtToken.isAuthenticated()) {
+            template.header("Authorization", "Bearer " + jwtToken.getToken().getTokenValue());
         }
     }
 

@@ -80,6 +80,7 @@ class SagaUseCaseIT extends BaseIntegrationTest {
 
         final var grpcSendCommandResponse = new SendCommandResponse();
         grpcSendCommandResponse.setCreated(1);
+        grpcSendCommandResponse.setCommandId("0b8f3a52-4f4c-4a7e-9d4a-3c1f7e2b9a10");
         when(routerManagerGrpcPort.sendCommand(any())).thenReturn(grpcSendCommandResponse);
 
         //WHEN
@@ -94,7 +95,7 @@ class SagaUseCaseIT extends BaseIntegrationTest {
         assertEquals("DEV-001", body.getDeviceId());
         assertEquals("0.0.0", body.getPrevVersion());
         assertEquals("1.1.1", body.getTargetVersion());
-        assertEquals("1", body.getCommandId());
+        assertEquals("0b8f3a52-4f4c-4a7e-9d4a-3c1f7e2b9a10", body.getCommandId());
 
         // REDIS TEST
 
@@ -109,7 +110,7 @@ class SagaUseCaseIT extends BaseIntegrationTest {
         assertEquals("DEV-001", redisBody.getDeviceId());
         assertEquals("0.0.0", redisBody.getPrevVersion());
         assertEquals("1.1.1", redisBody.getTargetVersion());
-        assertEquals("1", redisBody.getCommandId());
+        assertEquals("0b8f3a52-4f4c-4a7e-9d4a-3c1f7e2b9a10", redisBody.getCommandId());
 
         verify(1, getRequestedFor(urlEqualTo("/api/v1/devices/DEV-001")));
         verify(1, patchRequestedFor(urlEqualTo("/api/v1/devices/DEV-001/version")));

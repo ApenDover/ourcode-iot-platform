@@ -75,6 +75,10 @@ public class OrchestratorMetrics {
         meterRegistry.counter("orchestrator_deviceService_delete_fail").increment();
     }
 
+    public void deviceCreateSuccess() {
+        meterRegistry.counter("orchestrator_deviceService_create_success").increment();
+    }
+
     public void deviceUpdateSuccess() {
         meterRegistry.counter("orchestrator_deviceService_update_success").increment();
     }

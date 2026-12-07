@@ -15,13 +15,13 @@ public class RouterManagerAdapter implements RouterManagerPort {
 
     @Override
     @Observed(name = "RouterManagerTransportSendCommand")
-    public Integer sendCommand(String deviceId, String commandType, Object payload) {
+    public String sendCommand(String deviceId, String commandType, Object payload) {
         final var sendCommandRequest = new SendCommandRequest();
         sendCommandRequest.setCommandType(commandType);
         sendCommandRequest.setRouterSerial(deviceId);
         sendCommandRequest.setPayload(payload);
         final var response = routerManagerGrpcPort.sendCommand(sendCommandRequest);
-        return response.getCreated();
+        return response.getCommandId();
     }
 
 }

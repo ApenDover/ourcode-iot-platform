@@ -1,11 +1,11 @@
 package ts.andrey.orchestrator.infrastructure.metrics;
 
-import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import ts.andrey.orchestrator.domain.ApiEndpoint;
 import ts.andrey.orchestrator.domain.metrics.OrchestratorMetrics;
+import ts.andrey.orchestrator.infrastructure.util.HttpStatusUtil;
 
 import java.net.URI;
 
@@ -38,11 +38,8 @@ public class FailMetricsProcessor {
     ApiEndpoint resolveEndpoint(String method, String requestUri) {
         String normalizedUri = normalizeUri(requestUri);
         for (ApiEndpoint endpoint : ApiEndpoint.values()) {
-            if (endpoint.equals(ApiEndpoint.GET_DEVICES)) {
-                System.out.println();
-            }
-            if (endpoint.getMethod().equalsIgnoreCase(method) &&
-                    matchesPath(endpoint.getPath(), normalizedUri)) {
+            if (endpoint.getMethod().equalsIgnoreCase(method)
+                    && matchesPath(endpoint.getPath(), normalizedUri)) {
                 return endpoint;
             }
         }
@@ -94,6 +91,7 @@ public class FailMetricsProcessor {
                 metrics.deviceServiceGetListFail();
                 break;
             case CREATE_DEVICE:
+                metrics.deviceUpdateFail();
                 break;
             case GET_DEVICE_BY_ID:
                 metrics.deviceServiceGetFail();
@@ -125,6 +123,8 @@ public class FailMetricsProcessor {
             case UPDATE_DEVICE_VERSION:
                 metrics.sagaUpdateVersionFail();
                 break;
+            default:
+                break;
         }
     }
 
@@ -137,17 +137,15 @@ public class FailMetricsProcessor {
     }
 
     private String normalizeUriForMetrics(String uri) {
-        return uri.replaceAll("/[0-9a-fA-F-]{20,}", "/{id}")
+        // ULID (26 символов), UUID и прочие длинные идентификаторы схлопываются в {id}, чтобы не плодить серии
+        return uri.replaceAll("/[0-9A-Za-z-]{20,}", "/{id}")
                 .replaceAll("/[0-9]+", "/{id}")
                 .replaceAll("deviceId", "{deviceId}")
                 .replaceAll("event_id", "{eventId}");
     }
 
     private int determineStatusCode(Throwable ex) {
-        if (ex instanceof FeignException) {
-            return ((FeignException) ex).status();
-        }
-        return 400;
+        return HttpStatusUtil.resolve(ex).value();
     }
 
 }

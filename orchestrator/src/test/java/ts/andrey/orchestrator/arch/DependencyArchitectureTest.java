@@ -17,7 +17,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
                 ImportOption.DoNotIncludeJars.class
         }
 )
-class DependencyArchitectureTest {
+final class DependencyArchitectureTest {
+
+    private DependencyArchitectureTest() {
+    }
 
     @ArchTest
     static final ArchRule application_should_only_access_allowed_packages = classes()

@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import feign.Client;
 import feign.Request;
 import feign.Response;
-import feign.httpclient.ApacheHttpClient;
 import lombok.extern.slf4j.Slf4j;
 import ts.andrey.orchestrator.infrastructure.util.LogMaskUtil;
 
@@ -91,21 +90,20 @@ public class UniversalLoggingFeignClient implements Client {
     private void logBody(String type, String url, Map<String, Collection<String>> headers,
                          byte[] bodyBytes, Integer status) throws IOException {
         if (bodyBytes == null || bodyBytes.length == 0) {
-            logWithStatus(type, url, maskToken(headers), status, "[Empty body]");
+            logWithStatus(type, url, headers, status, "[Empty body]");
             return;
         }
 
         if (bodyBytes.length > MAX_LOG_BODY_SIZE) {
-            logWithStatus(type, url, maskToken(headers), status,
+            logWithStatus(type, url, headers, status,
                     String.format("[Body too large to log: %d bytes]", bodyBytes.length));
             return;
         }
 
         try {
-            final var node = OBJECT_MAPPER.readTree(bodyBytes);
-            if (maskData && !maskKeys.isEmpty()) {
-                LogMaskUtil.mask(node, maskKeys);
-            }
+            final var parsed = OBJECT_MAPPER.readTree(bodyBytes);
+            // mask() не меняет исходный узел, а возвращает замаскированную копию
+            final var node = maskData && !maskKeys.isEmpty() ? LogMaskUtil.mask(parsed, maskKeys) : parsed;
 
             String body = beautify
                     ? OBJECT_MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(node)

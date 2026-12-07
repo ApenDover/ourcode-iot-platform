@@ -3,7 +3,15 @@ package ts.andrey.orchestrator.infrastructure.config.transport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.protobuf.Message;
 import com.google.protobuf.util.JsonFormat;
-import io.grpc.*;
+import io.grpc.CallOptions;
+import io.grpc.Channel;
+import io.grpc.ClientCall;
+import io.grpc.ClientInterceptor;
+import io.grpc.ForwardingClientCall;
+import io.grpc.ForwardingClientCallListener;
+import io.grpc.Metadata;
+import io.grpc.MethodDescriptor;
+import io.grpc.Status;
 import io.opentelemetry.api.trace.Span;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -107,7 +115,9 @@ public class GrpcTraceInterceptor implements ClientInterceptor {
 
     private Map<String, String> metadataToMap(Metadata metadata) {
         Map<String, String> map = new HashMap<>();
-        if (metadata == null) return map;
+        if (metadata == null) {
+            return map;
+        }
 
         for (String key : metadata.keys()) {
             if (!key.endsWith("-bin")) {
@@ -122,12 +132,16 @@ public class GrpcTraceInterceptor implements ClientInterceptor {
     }
 
     private String metadataToString(Metadata metadata) {
-        if (metadata == null) return "{}";
+        if (metadata == null) {
+            return "{}";
+        }
         return metadataToMap(metadata).toString();
     }
 
     private <T> String messageToString(T message) {
-        if (message == null) return null;
+        if (message == null) {
+            return null;
+        }
 
         try {
             if (message instanceof Message) {

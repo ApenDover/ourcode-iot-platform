@@ -20,4 +20,5 @@ public class FeignTraceInterceptor implements RequestInterceptor {
             template.header("traceparent", traceparent);
         }
     }
+
 }

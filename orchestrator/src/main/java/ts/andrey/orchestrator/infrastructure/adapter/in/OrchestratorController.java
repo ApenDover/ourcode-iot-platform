@@ -11,7 +11,18 @@ import ts.andrey.orchestrator.application.port.RouterManagerGrpcPort;
 import ts.andrey.orchestrator.application.service.IdempotentProcessor;
 import ts.andrey.orchestrator.application.service.UpdateDeviceVersionUseCase;
 import ts.andrey.orchestrator.domain.metrics.OrchestratorMetrics;
-import ts.andrey.orchestrator.dto.*;
+import ts.andrey.orchestrator.dto.AckCommandRequest;
+import ts.andrey.orchestrator.dto.AckCommandResponse;
+import ts.andrey.orchestrator.dto.ApiV1DevicesDeviceIdVersionPost200Response;
+import ts.andrey.orchestrator.dto.ApiV1DevicesDeviceIdVersionPostRequest;
+import ts.andrey.orchestrator.dto.Device;
+import ts.andrey.orchestrator.dto.DeviceCreateRequest;
+import ts.andrey.orchestrator.dto.DeviceUpdateRequest;
+import ts.andrey.orchestrator.dto.Event;
+import ts.andrey.orchestrator.dto.EventPage;
+import ts.andrey.orchestrator.dto.PollCommandsResponse;
+import ts.andrey.orchestrator.dto.SendCommandRequest;
+import ts.andrey.orchestrator.dto.SendCommandResponse;
 
 import java.util.List;
 
@@ -79,17 +90,17 @@ public class OrchestratorController implements DefaultApi {
     public ResponseEntity<ApiV1DevicesDeviceIdVersionPost200Response> apiV1DevicesDeviceIdVersionPost(
             String deviceId, ApiV1DevicesDeviceIdVersionPostRequest apiV1DevicesDeviceIdVersionPostRequest
     ) {
-        final var cashed = idempotentProcessor.checkIdempotentKey(
-                apiV1DevicesDeviceIdVersionPostRequest.getIdempotencyKey()
+        final var response = idempotentProcessor.execute(
+                deviceId,
+                apiV1DevicesDeviceIdVersionPostRequest.getIdempotencyKey(),
+                () -> {
+                    final var sagaResponse = updateDeviceVersionUseCase.updateDeviceVersion(
+                            deviceId, apiV1DevicesDeviceIdVersionPostRequest
+                    );
+                    orchestratorMetrics.sagaUpdateVersionSuccess();
+                    return sagaResponse;
+                }
         );
-        if (cashed.isPresent()) {
-            return ResponseEntity.ok(cashed.get());
-        }
-        final var response = updateDeviceVersionUseCase.updateDeviceVersion(
-                deviceId, apiV1DevicesDeviceIdVersionPostRequest
-        );
-        idempotentProcessor.saveResponse(apiV1DevicesDeviceIdVersionPostRequest.getIdempotencyKey(), response);
-        orchestratorMetrics.sagaUpdateVersionSuccess();
         return ResponseEntity.ok(response);
     }
 
@@ -105,7 +116,7 @@ public class OrchestratorController implements DefaultApi {
     @Observed(name = "ControllerCreateDevice")
     public ResponseEntity<Device> apiV1DevicesPost(DeviceCreateRequest deviceCreateRequest) {
         final var device = deviceServicePort.createDevice(deviceCreateRequest);
-        orchestratorMetrics.deviceUpdateSuccess();
+        orchestratorMetrics.deviceCreateSuccess();
         return ResponseEntity.ok(device);
     }
 

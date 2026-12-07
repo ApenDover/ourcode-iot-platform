@@ -51,7 +51,8 @@ public class DeviceServiceAdapter implements DeviceServicePort {
     @Override
     @Observed(name = "DeviceTransportDeleteById")
     public void deleteDevice(String deviceId) {
-        requestTimerUtil.recordExternal("device-service", "deleteDevice", "http", () -> deviceServiceClient.deleteDevice(deviceId));
+        requestTimerUtil.recordExternal("device-service", "deleteDevice", "http",
+                () -> deviceServiceClient.deleteDevice(deviceId));
     }
 
     @Override

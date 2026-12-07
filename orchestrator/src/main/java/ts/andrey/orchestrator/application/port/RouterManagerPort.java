@@ -2,6 +2,9 @@ package ts.andrey.orchestrator.application.port;
 
 public interface RouterManagerPort {
 
-    Integer sendCommand(String deviceId, String commandType, Object payload);
+    /**
+     * @return id созданной команды
+     */
+    String sendCommand(String deviceId, String commandType, Object payload);
 
 }
