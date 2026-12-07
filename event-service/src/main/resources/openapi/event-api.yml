@@ -86,7 +86,7 @@ components:
         total:
           type: integer
           example: 233
-          description: Общее количество событий в запросе (по фильтрам)
+          description: Общее количество событий по фильтрам, включая type. Заполняется только на первой странице, без page_token
         page_number:
           type: integer
           nullable: true
@@ -95,7 +95,7 @@ components:
         total_pages:
           type: integer
           example: 3
-          description: Общее число страниц при фиксированном размере страницы.
+          description: Общее число страниц при фиксированном размере страницы. Только на первой странице.
         next_page_token:
           type: string
           nullable: true

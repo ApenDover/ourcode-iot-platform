@@ -19,9 +19,6 @@ import ts.andrey.eventservice.service.CassandraService;
 
 import java.nio.ByteBuffer;
 import java.util.Base64;
-import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -48,31 +45,20 @@ public class CassandraServiceImpl implements CassandraService {
         final var pagingState = decodeToken(eventFilterRequest.getPageToken());
         final var pageRequest = buildPageRequest(pageSize, pagingState);
         final var slice = deviceEventDataService.getEventsSlice(eventFilterRequest, pageRequest);
-        final var filtered = filterByType(slice.getContent(), eventFilterRequest.getType());
         final var nextToken = slice.hasNext() ? encodeToken(extractPagingState(slice)) : null;
-        final var total = deviceEventDataService.countEventsByFilter(eventFilterRequest);
-        final var totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / pageSize);
-        final Integer pageNumber = (pagingState == null && total > 0) ? 1 : null;
+        final var page = eventMapper.entityListToEventPage(slice.getContent(), nextToken);
 
-        final var page = eventMapper.entityListToEventPage(filtered, nextToken);
-        page.setTotal((int) Math.min(total, Integer.MAX_VALUE));
-        page.setTotalPages(totalPages);
-        page.setPageNumber(pageNumber == null ? JsonNullable.undefined() : JsonNullable.of(pageNumber));
-        return page;
-    }
-
-    private List<DeviceEventEntity> filterByType(
-            List<DeviceEventEntity> events,
-            String type
-    ) {
-        if (type == null || type.isBlank()) {
-            return events;
+        // total считается один раз — на первой странице; на следующих клиент уже его знает,
+        // а COUNT по партиции на каждый переход страницы — лишняя нагрузка на Cassandra
+        if (pagingState == null) {
+            final var total = deviceEventDataService.countEventsByFilter(eventFilterRequest);
+            page.setTotal((int) Math.min(total, Integer.MAX_VALUE));
+            page.setTotalPages(total == 0 ? 0 : (int) Math.ceil((double) total / pageSize));
+            page.setPageNumber(total > 0 ? JsonNullable.of(1) : JsonNullable.undefined());
+        } else {
+            page.setPageNumber(JsonNullable.undefined());
         }
-        return events.stream()
-                .filter(event ->
-                        Objects.nonNull(event.getType())
-                                && type.toUpperCase().equals(event.getType().name()))
-                .collect(Collectors.toList());
+        return page;
     }
 
     private CassandraPageRequest buildPageRequest(int size, ByteBuffer pagingState) {

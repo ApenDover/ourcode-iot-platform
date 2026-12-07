@@ -12,4 +12,5 @@ public class JacksonConfig {
     public Module jsonNullableModule() {
         return new JsonNullableModule();
     }
+
 }

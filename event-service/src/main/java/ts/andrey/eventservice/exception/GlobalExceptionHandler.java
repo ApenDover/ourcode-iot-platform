@@ -7,6 +7,11 @@ import org.slf4j.MDC;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -22,11 +27,11 @@ public class GlobalExceptionHandler {
     private static final String TRACE = "traceId";
 
     @ExceptionHandler(EventServiceException.class)
-    public ResponseEntity<ResponseError> handleEntityNotFound(EventServiceException ex,
-                                                              HttpServletRequest request) {
+    public ResponseEntity<ResponseError> handleEventServiceException(EventServiceException ex,
+                                                                     HttpServletRequest request) {
         log.info(ex.getMessage(), ex);
         return buildDeviceError(
-                HttpStatus.NOT_FOUND,
+                ex.getStatus(),
                 "Entity not found",
                 ex.getMessage(),
                 request.getRequestURI()
@@ -45,20 +50,37 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler({
+            MethodArgumentNotValidException.class,
+            HttpMessageNotReadableException.class,
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class,
+            HandlerMethodValidationException.class,
+            ConstraintViolationException.class
+    })
+    public ResponseEntity<ResponseError> handleBadRequest(Exception ex, HttpServletRequest request) {
+        log.warn("Некорректный запрос: {}", ex.getMessage());
+        return buildDeviceError(
+                HttpStatus.BAD_REQUEST,
+                "Bad request",
+                ex.getMessage(),
+                request.getRequestURI()
+        );
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ResponseError> handleException(Exception ex, HttpServletRequest request) {
         log.error(ex.getMessage(), ex);
         return buildDeviceError(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Unexpected error",
-                ex.getMessage(),
+                "Внутренняя ошибка сервиса, подробности в логах по trace",
                 request.getRequestURI()
         );
     }
 
     @ExceptionHandler({
             DataAccessException.class,
-            ConstraintViolationException.class,
             TransactionSystemException.class
     })
     public ResponseEntity<ResponseError> handleDatabaseExceptions(Exception ex, WebRequest request) {
@@ -66,7 +88,7 @@ public class GlobalExceptionHandler {
         return buildDeviceError(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "Database Error",
-                ex.getMessage(),
+                "Ошибка базы данных, подробности в логах по trace",
                 request.getDescription(false)
         );
     }

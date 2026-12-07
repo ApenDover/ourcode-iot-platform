@@ -20,7 +20,6 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 import ts.andrey.eventservice.utils.LogMaskUtil;
 
 import java.io.IOException;
-import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
