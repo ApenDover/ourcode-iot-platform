@@ -29,7 +29,14 @@ public class KafkaDeviceEventConsumer {
         final var start = System.nanoTime();
         try {
             final var events = new ArrayList<DeviceEvent>();
-            records.forEach(message -> events.add(message.value()));
+            records.forEach(message -> {
+                if (message.value() == null) {
+                    log.error("Сообщение {}-{}@{} не десериализовано, пропускаю",
+                            message.topic(), message.partition(), message.offset());
+                    return;
+                }
+                events.add(message.value());
+            });
             log.info("Получена пачка из [{}] событий", events.size());
             log.debug("Получены события: [{}]", events);
             collectorFacade.collect(events);

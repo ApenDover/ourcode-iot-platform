@@ -47,7 +47,7 @@ public abstract class BaseIntegrationTest {
     @Container
     protected static final KafkaContainer kafka = new KafkaContainer(
             DockerImageName.parse("apache/kafka-native:3.8.0"))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("kafka"))
+            .withNetworkAliases("kafka")
             .withNetwork(Network.SHARED)
             .withNetworkAliases("int")
             .withExposedPorts(9092, 9093)
@@ -59,7 +59,7 @@ public abstract class BaseIntegrationTest {
     @Container
     protected static final GenericContainer<?> schemaRegistry = new GenericContainer<>(
             DockerImageName.parse("confluentinc/cp-schema-registry:7.5.0"))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("schema-registry"))
+            .withNetworkAliases("schema-registry")
             .withNetwork(Network.SHARED)
             .withNetworkAliases("int")
             .withExposedPorts(8081)
@@ -72,7 +72,7 @@ public abstract class BaseIntegrationTest {
     protected static final GenericContainer<?> cassandra = new GenericContainer<>(
             DockerImageName.parse("cassandra:5.0"))
             .withStartupTimeout(Duration.ofMinutes(3))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("cassandra"))
+            .withNetworkAliases("cassandra")
             .withNetwork(Network.SHARED)
             .withNetworkAliases("cassandra")
             .withExposedPorts(9042);

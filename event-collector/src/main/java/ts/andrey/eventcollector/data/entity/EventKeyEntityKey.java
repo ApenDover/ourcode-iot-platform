@@ -26,7 +26,9 @@ public class EventKeyEntityKey {
 
     @Override
     public boolean equals(Object o) {
-        if (o == null || getClass() != o.getClass()) return false;
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
         EventKeyEntityKey that = (EventKeyEntityKey) o;
         return Objects.equals(eventId, that.eventId);
     }
@@ -35,4 +37,5 @@ public class EventKeyEntityKey {
     public int hashCode() {
         return Objects.hashCode(eventId);
     }
+
 }

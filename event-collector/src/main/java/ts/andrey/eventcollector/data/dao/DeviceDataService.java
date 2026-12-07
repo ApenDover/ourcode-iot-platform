@@ -28,8 +28,8 @@ public class DeviceDataService {
         final var fluxEvents = Flux.fromIterable(devices);
         deviceReactRepository.saveAll(fluxEvents)
                 .then()
-                .doOnTerminate(() -> log.info("Сохранил Device в Cassandra: [{}]", devices.size()))
-                .subscribe();
+                .doOnSuccess(_ -> log.info("Сохранил Device в Cassandra: [{}]", devices.size()))
+                .block();
     }
 
     @Observed(name = "cassandra-searching")

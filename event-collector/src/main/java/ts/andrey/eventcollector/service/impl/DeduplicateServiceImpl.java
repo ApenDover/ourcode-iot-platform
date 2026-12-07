@@ -18,7 +18,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -30,24 +29,30 @@ public class DeduplicateServiceImpl implements DeduplicateService {
     private final DeviceEventMapper deviceEventMapper;
 
     /**
+     * Ничего не сохраняет: id помечаются известными только после отправки в топик device
+     * ({@link #markAsKnown}), иначе сбой отправки навсегда «спрячет» новое устройство.
+     *
      * @return список device которых нет ни в simpleCache ни в cassandra
      */
     @Observed(name = "deduplicateService")
     public List<Device> getUniqueDevices(List<Device> devices) {
 
+        // пустой id не может быть ключом в Cassandra — такие устройства отбрасываются сразу
         final var uncachedDeviceId = devices.stream()
+                .filter(Objects::nonNull)
                 .map(Device::getDeviceId)
+                .filter(StringUtils::isNotEmpty)
                 .distinct()
                 .filter(it -> !simpleCache.contains(it))
                 .toList();
 
         final var uncached = devices.stream()
+                .filter(Objects::nonNull)
                 .filter(it -> uncachedDeviceId.contains(it.getDeviceId()))
                 .toList();
 
         final var deviceEntities = deviceEventMapper.deviceToEntityList(uncached);
         final var unsavedDevices = deviceDataService.getUnsavedDeviceIds(deviceEntities);
-        deviceDataService.saveDeviceIds(unsavedDevices);
 
         final var unsavedDeviceIds = unsavedDevices.stream()
                 .map(DeviceEntity::getDeviceId)
@@ -60,6 +65,11 @@ public class DeduplicateServiceImpl implements DeduplicateService {
                         && unsavedDeviceIds.contains(device.getDeviceId()))
                 .filter(distinctByKey(Device::getDeviceId))
                 .toList();
+    }
+
+    @Observed(name = "deduplicateService-mark-known")
+    public void markAsKnown(List<Device> devices) {
+        deviceDataService.saveDeviceIds(deviceEventMapper.deviceToEntityList(devices));
     }
 
     public static <T> Predicate<T> distinctByKey(Function<? super T, ?> keyExtractor) {

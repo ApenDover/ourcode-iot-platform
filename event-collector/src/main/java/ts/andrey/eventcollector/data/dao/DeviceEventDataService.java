@@ -1,6 +1,7 @@
 package ts.andrey.eventcollector.data.dao;
 
 import com.nashkod.avro.DeviceEvent;
+import com.nashkod.avro.ErrorSource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,7 +56,9 @@ public class DeviceEventDataService {
         final var eventMap = events.stream()
                 .collect(Collectors.toMap(
                         e -> UUID.fromString(e.getEventId()),
-                        Function.identity()
+                        Function.identity(),
+                        // повторная доставка может принести одно событие дважды в одном батче
+                        (first, second) -> first
                 ));
 
         return Flux.fromIterable(deviceEventMapper.eventToEntityList(events))
@@ -70,8 +73,9 @@ public class DeviceEventDataService {
         final var keys = batch.stream()
                 .map(it -> deviceEventMapper.mapToEntityKey(it.getKey()))
                 .toList();
-        deviceEventKeyReactRepository.saveAll(keys).subscribe();
-        return deviceEventReactRepository.saveAll(batch)
+        // ключ нужен event-service для поиска события по eventId: без него событие «не найдено»
+        return deviceEventKeyReactRepository.saveAll(keys)
+                .thenMany(deviceEventReactRepository.saveAll(batch))
                 .doOnNext(e -> {
                     eventCollectorMetrics.incrementCassandraSuccess();
                     log.debug("Событие [{}] успешно сохранено", e.getKey().getEventId());
@@ -87,7 +91,8 @@ public class DeviceEventDataService {
 
     private Mono<Void> saveSingle(DeviceEventEntity event, Map<UUID, DeviceEvent> eventMap) {
         log.info("Обработка ошибки для [{}]", event);
-        return deviceEventReactRepository.save(event)
+        return deviceEventKeyReactRepository.save(deviceEventMapper.mapToEntityKey(event.getKey()))
+                .then(deviceEventReactRepository.save(event))
                 .doOnSuccess(e -> {
                     eventCollectorMetrics.incrementCassandraSuccess();
                     log.debug("Событие [{}] успешно сохранено", e.getKey().getEventId());
@@ -109,7 +114,8 @@ public class DeviceEventDataService {
 
                     Optional.ofNullable(eventMap.get(event.getKey().getEventId()))
                             .ifPresent(original -> {
-                                final var errorMessage = MessageDltBuilder.getMessage(original, inner);
+                                final var errorMessage = MessageDltBuilder.getMessage(original, inner,
+                                        ErrorSource.EVENT_COLLECTOR);
                                 eventCollectorMetrics.incrementDltMessage();
                                 kafkaDltProducerImpl.send(List.of(errorMessage));
                             });

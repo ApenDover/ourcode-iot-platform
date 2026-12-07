@@ -8,4 +8,6 @@ public interface DeduplicateService {
 
     List<Device> getUniqueDevices(List<Device> devices);
 
+    void markAsKnown(List<Device> devices);
+
 }
