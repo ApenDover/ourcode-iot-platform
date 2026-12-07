@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"router-manager-service/internal/core/domain"
 	"router-manager-service/internal/metrics"
@@ -58,11 +59,14 @@ func (r *PostgresRouterRepository) GetBySerial(ctx context.Context, serial strin
 	defer timer.ObserveDuration()
 
 	var router domain.Router
-	query := `SELECT id, serial_number, ip_address, last_seen_at, created_at FROM routers WHERE serial_number=$1`
+	query := `SELECT id, serial_number, ip_address::text, last_seen_at, created_at FROM routers WHERE serial_number=$1`
 
 	row := r.pool.QueryRow(ctx, query, serial)
 	var lastSeen *time.Time
 	if err := row.Scan(&router.ID, &router.SerialNumber, &router.IpAddress, &lastSeen, &router.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	router.LastSeenAt = lastSeen
@@ -77,7 +81,7 @@ func (r *PostgresRouterRepository) GetAllRoutersBySerials(ctx context.Context, s
 	timer := prometheus.NewTimer(metrics.DatabaseDuration.WithLabelValues("router_get_all_by_serials"))
 	defer timer.ObserveDuration()
 
-	query := `SELECT id, serial_number, ip_address, last_seen_at, created_at FROM routers WHERE serial_number = ANY($1)`
+	query := `SELECT id, serial_number, ip_address::text, last_seen_at, created_at FROM routers WHERE serial_number = ANY($1)`
 	rows, err := r.pool.Query(ctx, query, serials)
 	if err != nil {
 		return nil, err
@@ -126,7 +130,7 @@ func (r *PostgresRouterRepository) GetAllRouters(ctx context.Context) ([]*domain
 	timer := prometheus.NewTimer(metrics.DatabaseDuration.WithLabelValues("router_get_all_routers"))
 	defer timer.ObserveDuration()
 
-	query := `SELECT id, serial_number, ip_address, last_seen_at, created_at FROM routers`
+	query := `SELECT id, serial_number, ip_address::text, last_seen_at, created_at FROM routers`
 	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
@@ -148,15 +152,22 @@ func (r *PostgresRouterRepository) GetAllRouters(ctx context.Context) ([]*domain
 	return routers, nil
 }
 
-func (r *PostgresRouterRepository) Save(ctx context.Context, router domain.Router) error {
+func (r *PostgresRouterRepository) Save(ctx context.Context, router domain.Router) (*domain.Router, error) {
 	timer := prometheus.NewTimer(metrics.DatabaseDuration.WithLabelValues("router_save"))
 	defer timer.ObserveDuration()
 
-	_, err := r.pool.Exec(ctx, `
+	// DO UPDATE (а не DO NOTHING) нужен, чтобы RETURNING вернул строку и при конфликте:
+	// проигравший гонку получает id уже сохранённого роутера, а не свой несохранённый UUID.
+	var saved domain.Router
+	err := r.pool.QueryRow(ctx, `
 		INSERT INTO routers (id, serial_number, ip_address, last_seen_at, created_at)
 		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (serial_number) DO NOTHING
-	`, router.ID, router.SerialNumber, router.IpAddress, router.LastSeenAt, router.CreatedAt)
-
-	return err
+		ON CONFLICT (serial_number) DO UPDATE SET serial_number = EXCLUDED.serial_number
+		RETURNING id, serial_number, ip_address::text, last_seen_at, created_at
+	`, router.ID, router.SerialNumber, router.IpAddress, router.LastSeenAt, router.CreatedAt).
+		Scan(&saved.ID, &saved.SerialNumber, &saved.IpAddress, &saved.LastSeenAt, &saved.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &saved, nil
 }

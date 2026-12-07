@@ -39,16 +39,22 @@ func NewServer(pool *pgxpool.Pool, redisClient *redis.Client) *Server {
 func (s *Server) SendCommand(ctx context.Context, req *genproto.SendCommandRequest) (*genproto.SendCommandResponse, error) {
 	log := util.GetLogger(ctx)
 
+	if req.CommandType == "" {
+		return nil, status.Error(codes.InvalidArgument, "command_type is required")
+	}
+
 	payloadMap := req.Payload.AsMap()
 	var created int
+	var commandID string
 
 	if req.RouterSerial != "" {
-		_, err := s.ManagerService.CreateCommand(ctx, req.RouterSerial, req.CommandType, payloadMap)
+		cmd, err := s.ManagerService.CreateCommand(ctx, req.RouterSerial, req.CommandType, payloadMap)
 		if err != nil {
 			log.Error("Failed to create command", slog.String("error", err.Error()))
 			return nil, status.Error(codes.Internal, "failed to create command")
 		}
 		created = 1
+		commandID = cmd.ID.String()
 	} else {
 		commands, err := s.ManagerService.CreateCommandForAll(ctx, req.CommandType, payloadMap)
 		if err != nil {
@@ -59,7 +65,7 @@ func (s *Server) SendCommand(ctx context.Context, req *genproto.SendCommandReque
 	}
 
 	log.Info("Commands created successfully", slog.Int("count", created))
-	return &genproto.SendCommandResponse{Created: int32(created)}, nil
+	return &genproto.SendCommandResponse{Created: int32(created), CommandId: commandID}, nil
 }
 
 func (s *Server) PollCommands(

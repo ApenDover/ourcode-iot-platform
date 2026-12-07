@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"router-manager-service/internal/conf/util"
 	"router-manager-service/internal/core/domain"
-	"sync"
 	"time"
 
 	"router-manager-service/internal/metrics"
@@ -14,8 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 )
-
-var mutexes sync.Map
 
 type ManagerService struct {
 	dataPort         ports.DataPort
@@ -32,26 +30,14 @@ func NewManagerService(dataPort ports.DataPort, routerPort ports.RouterPort, cac
 }
 
 func (m *ManagerService) CreateCommand(ctx context.Context, serial string, commandType string, payload map[string]any) (domain.CommandOut, error) {
-	mu, _ := mutexes.LoadOrStore(serial, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
-
 	log := util.GetLogger(ctx)
 	timer := prometheus.NewTimer(metrics.MethodDuration.WithLabelValues("CreateCommand"))
 	defer timer.ObserveDuration()
 
-	router, errRedis := m.redisRouters.GetRouter(ctx, serial)
-	if router == nil || errRedis != nil {
-		router = m.saveRouter(ctx, serial)
-		log.Info("сохранение роутера в БД",
-			slog.String("router-serial", router.SerialNumber),
-			slog.String("router-uuid", router.ID.String()),
-		)
-	} else {
-		log.Info("нашел роутер в redis",
-			slog.String("router-serial", router.SerialNumber),
-			slog.String("router-uuid", router.ID.String()),
-		)
+	router, err := m.resolveRouter(ctx, serial)
+	if err != nil {
+		metrics.CommandErrors.WithLabelValues("CreateCommands").Inc()
+		return domain.CommandOut{}, fmt.Errorf("не удалось получить роутер %s: %w", serial, err)
 	}
 
 	cmd := domain.Command{
@@ -68,7 +54,8 @@ func (m *ManagerService) CreateCommand(ctx context.Context, serial string, comma
 	if errCreateCommand := m.dataPort.CreateCommands(ctx, []domain.Command{cmd}); errCreateCommand != nil {
 		log.Error("Не смог создать команду для роутера",
 			slog.String("router-serial", router.SerialNumber),
-			slog.String("router-uuid", router.ID.String()))
+			slog.String("router-uuid", router.ID.String()),
+			slog.String("error", errCreateCommand.Error()))
 		metrics.CommandErrors.WithLabelValues("CreateCommands").Inc()
 		return domain.CommandOut{}, errCreateCommand
 	}
@@ -93,6 +80,8 @@ func (m *ManagerService) CreateCommandForAll(ctx context.Context, commandType st
 		return nil, errGetAll
 	}
 
+	now := time.Now()
+	cmds := make([]domain.Command, 0, len(routers))
 	results := make([]domain.CommandOut, 0, len(routers))
 	for _, r := range routers {
 		cmd := domain.Command{
@@ -101,12 +90,9 @@ func (m *ManagerService) CreateCommandForAll(ctx context.Context, commandType st
 			CommandType: commandType,
 			Payload:     payload,
 			Status:      domain.CommandStatusPending,
+			CreatedAt:   now,
 		}
-		if err := m.dataPort.CreateCommands(ctx, []domain.Command{cmd}); err != nil {
-			metrics.CommandErrors.WithLabelValues("CreateCommands").Inc()
-			return nil, err
-		}
-
+		cmds = append(cmds, cmd)
 		results = append(results, domain.CommandOut{
 			ID:           cmd.ID,
 			SerialNumber: r.SerialNumber,
@@ -117,7 +103,12 @@ func (m *ManagerService) CreateCommandForAll(ctx context.Context, commandType st
 		})
 	}
 
-	metrics.CommandsSent.WithLabelValues("CreateCommandForAll").Inc()
+	if err := m.dataPort.CreateCommands(ctx, cmds); err != nil {
+		metrics.CommandErrors.WithLabelValues("CreateCommandForAll").Inc()
+		return nil, err
+	}
+
+	metrics.CommandsSent.WithLabelValues("CreateCommandForAll").Add(float64(len(cmds)))
 	return results, nil
 }
 
@@ -160,29 +151,60 @@ func (m *ManagerService) AckCommand(ctx context.Context, serial string, commandI
 	return nil
 }
 
-func (m *ManagerService) MarkExpiredAsError(ctx context.Context, timeout time.Duration) error {
-	return m.dataPort.MarkExpiredAsError(ctx, timeout)
+func (m *ManagerService) MarkExpiredAsError(ctx context.Context, sentTimeout, pendingTimeout time.Duration) error {
+	return m.dataPort.MarkExpiredAsError(ctx, sentTimeout, pendingTimeout)
 }
 
-func (m *ManagerService) saveRouter(ctx context.Context, serial string) *domain.Router {
+// resolveRouter ищет роутер в Redis, затем в Postgres и только если его нет нигде — регистрирует.
+// Промах или ошибка Redis не должны порождать новый id для уже существующего роутера.
+func (m *ManagerService) resolveRouter(ctx context.Context, serial string) (*domain.Router, error) {
+	log := util.GetLogger(ctx)
+
+	router, errRedis := m.redisRouters.GetRouter(ctx, serial)
+	if errRedis != nil {
+		metrics.RouterErrors.WithLabelValues("get-redis").Inc()
+		log.Warn("Redis недоступен, ищу роутер в БД",
+			slog.String("router_serial", serial), slog.String("error", errRedis.Error()))
+	}
+	if router != nil {
+		return router, nil
+	}
+
+	router, err := m.routerRepository.GetBySerial(ctx, serial)
+	if err != nil {
+		metrics.RouterErrors.WithLabelValues("get-database").Inc()
+		return nil, err
+	}
+	if router == nil {
+		router, err = m.saveRouter(ctx, serial)
+		if err != nil {
+			return nil, err
+		}
+		log.Info("роутер зарегистрирован",
+			slog.String("router-serial", router.SerialNumber),
+			slog.String("router-uuid", router.ID.String()))
+	}
+
+	if errSet := m.redisRouters.SetRouter(ctx, *router, 0); errSet != nil {
+		metrics.RouterErrors.WithLabelValues("save-redis").Inc()
+		log.Error("Ошибка сохранения роутера в редис",
+			slog.String("error", errSet.Error()), slog.String("router_serial", serial))
+	}
+	return router, nil
+}
+
+func (m *ManagerService) saveRouter(ctx context.Context, serial string) (*domain.Router, error) {
 	timer := prometheus.NewTimer(metrics.MethodDuration.WithLabelValues("SaveRouter"))
 	defer timer.ObserveDuration()
-	log := util.GetLogger(ctx)
-	newRouter := domain.Router{
+
+	saved, err := m.routerRepository.Save(ctx, domain.Router{
 		ID:           uuid.New(),
 		SerialNumber: serial,
 		CreatedAt:    time.Now(),
-	}
-	err := m.routerRepository.Save(ctx, newRouter)
+	})
 	if err != nil {
 		metrics.RouterErrors.WithLabelValues("save-database").Inc()
-		log.Error("Ошибка сохранения роутера в базу данных", slog.String("error", err.Error()), slog.String("router_serial", serial))
-		return nil
+		return nil, err
 	}
-	errRedis := m.redisRouters.SetRouter(ctx, newRouter, 0)
-	if errRedis != nil {
-		metrics.RouterErrors.WithLabelValues("save-redis").Inc()
-		log.Error("Ошибка сохранения роутера в редис", slog.String("error", errRedis.Error()), slog.String("router_serial", serial))
-	}
-	return &newRouter
+	return saved, nil
 }

@@ -20,6 +20,8 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
+const kafkaSendTimeout = 10 * time.Second
+
 type Dependencies struct {
 	Config *config.Config
 }
@@ -127,46 +129,40 @@ func (a *App) scheduledRequestWorker() {
 		slog.String("poll_interval", a.deps.Config.PollInterval.String()),
 	)
 
-	a.sendGRPCRequests()
-	routerSerial := a.deps.Config.RouterSerial
-	deviceEvent := innerkafka.DeviceEvent{
-		EventID:   uuid.New().String(),
-		Timestamp: time.Now(),
-		Type:      "STATUS",
-		Payload:   fmt.Sprintf(`{"STATUS": "online"}`),
-		Device: innerkafka.Device{
-			DeviceId:   routerSerial,
-			DeviceType: "ROUTER",
-			Meta:       "Office A",
-			CreatedAt:  time.Now(),
-			Update:     false,
-		},
-	}
-	a.sendDeviceEvents(deviceEvent)
-
+	a.pollAndReportStatus()
 	for {
 		select {
 		case <-a.ctx.Done():
 			log.Info("Worker остановлен")
 			return
 		case <-ticker.C:
-			a.sendGRPCRequests()
-			routerSerial := a.deps.Config.RouterSerial
-			deviceEvent := innerkafka.DeviceEvent{
-				EventID:   uuid.New().String(),
-				Timestamp: time.Now(),
-				Type:      "STATUS",
-				Payload:   fmt.Sprintf(`{"STATUS": "online"}`),
-				Device: innerkafka.Device{
-					DeviceId:   routerSerial,
-					DeviceType: "ROUTER",
-					Meta:       "Office A",
-					CreatedAt:  time.Now(),
-					Update:     false,
-				},
-			}
-			a.sendDeviceEvents(deviceEvent)
+			a.pollAndReportStatus()
 		}
+	}
+}
+
+// pollAndReportStatus забирает команды и отправляет heartbeat-событие STATUS
+func (a *App) pollAndReportStatus() {
+	a.sendGRPCRequests()
+	if err := a.sendDeviceEvents(a.newDeviceEvent("STATUS", `{"STATUS": "online"}`, "Office A", false)); err != nil {
+		util.GetLogger(a.ctx).Warn("Не удалось отправить STATUS событие", slog.String("error", err.Error()))
+	}
+}
+
+func (a *App) newDeviceEvent(eventType, payload, meta string, update bool) innerkafka.DeviceEvent {
+	now := time.Now()
+	return innerkafka.DeviceEvent{
+		EventID:   uuid.New().String(),
+		Timestamp: now,
+		Type:      eventType,
+		Payload:   payload,
+		Device: innerkafka.Device{
+			DeviceId:   a.deps.Config.RouterSerial,
+			DeviceType: "ROUTER",
+			Meta:       meta,
+			CreatedAt:  now,
+			Update:     update,
+		},
 	}
 }
 
@@ -192,16 +188,16 @@ func (a *App) sendGRPCRequests() {
 			slog.String("router_serial", cmd.RouterSerial),
 		)
 
+		// Без ACK команда останется SENT и router-manager-service переведёт её в ERROR по таймауту
 		if err := a.processCommand(cmd); err != nil {
-			log.Error("Failed to process command",
+			log.Error("Failed to process command, не подтверждаю её",
 				slog.String("command_id", cmd.Id),
 				slog.String("error", err.Error()),
 			)
-			break
+			continue
 		}
 
-		_, err = a.gClient.AckCommand(a.ctx, routerSerial, cmd.Id)
-		if err != nil {
+		if _, err := a.gClient.AckCommand(a.ctx, routerSerial, cmd.Id); err != nil {
 			log.Error("Failed to ack command",
 				slog.String("command_id", cmd.Id),
 				slog.String("error", err.Error()),
@@ -220,26 +216,27 @@ func (a *App) sendGRPCRequests() {
 	}
 }
 
-func (a *App) sendDeviceEvents(deviceEvent innerkafka.DeviceEvent) {
+func (a *App) sendDeviceEvents(deviceEvent innerkafka.DeviceEvent) error {
 	if a.kafkaProducer == nil {
-		return
+		return fmt.Errorf("kafka producer не инициализирован")
 	}
 	log := util.GetLogger(a.ctx)
-	err := a.kafkaProducer.SendDeviceEvent(context.Background(), &deviceEvent)
-	if err != nil {
-		log.Error("Failed to send device event to Kafka",
-			slog.String("error", err.Error()),
-			slog.String("eventId", deviceEvent.EventID),
-		)
-		return
+	ctx, cancel := context.WithTimeout(a.ctx, kafkaSendTimeout)
+	defer cancel()
+	if err := a.kafkaProducer.SendDeviceEvent(ctx, &deviceEvent); err != nil {
+		return fmt.Errorf("event %s: %w", deviceEvent.EventID, err)
 	}
 
 	log.Info("Device event sent to Kafka",
 		slog.String("eventId", deviceEvent.EventID),
 		slog.String("deviceId", deviceEvent.Device.DeviceId),
+		slog.String("type", deviceEvent.Type),
 	)
+	return nil
 }
 
+// processCommand выполняет команду и сообщает результат TECH-событием.
+// TECH-событие с update=true закрывает сагу: device-collector переводит устройство в READY.
 func (a *App) processCommand(cmd *genproto.Command) error {
 	log := util.GetLogger(a.ctx)
 	log.Debug("Processing command",
@@ -247,43 +244,15 @@ func (a *App) processCommand(cmd *genproto.Command) error {
 		slog.String("command_type", cmd.CommandType),
 	)
 
-	routerSerial := a.deps.Config.RouterSerial
-
+	payload := structToJSON(cmd.GetPayload())
+	meta := payload
 	if cmd.CommandType == "UPDATE_VERSION" {
-		deviceEvent := innerkafka.DeviceEvent{
-			EventID:   uuid.New().String(),
-			Timestamp: time.Now(),
-			Type:      "TECH",
-			Payload:   fmt.Sprintf(`{"success": "true", "process": "version updated"}`),
-			Device: innerkafka.Device{
-				DeviceId:   routerSerial,
-				DeviceType: "ROUTER",
-				Meta:       "SUCCESS_UPDATED",
-				CreatedAt:  time.Now(),
-				Update:     true,
-			},
-		}
-		a.sendDeviceEvents(deviceEvent)
-	} else {
-		deviceEvent := innerkafka.DeviceEvent{
-			EventID:   uuid.New().String(),
-			Timestamp: time.Now(),
-			Type:      "TECH",
-			Payload:   fmt.Sprintf(`{"success": "true"}`),
-			Device: innerkafka.Device{
-				DeviceId:   routerSerial,
-				DeviceType: "ROUTER",
-				Meta:       structToJSON(cmd.GetPayload()),
-				CreatedAt:  time.Now(),
-				Update:     true,
-			},
-		}
-		a.sendDeviceEvents(deviceEvent)
+		meta = "SUCCESS_UPDATED"
 	}
+	eventPayload := fmt.Sprintf(`{"success": "true", "command_id": %q, "command_type": %q, "payload": %s}`,
+		cmd.Id, cmd.CommandType, payload)
 
-	// логика обработки команды
-
-	return nil
+	return a.sendDeviceEvents(a.newDeviceEvent("TECH", eventPayload, meta, true))
 }
 
 func (a *App) Stop() {

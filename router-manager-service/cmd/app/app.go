@@ -198,6 +198,7 @@ func (a *App) runExpiredCommandsChecker() {
 	log.Info("Запускаю scheduller проверки просроченных команд",
 		slog.String("period", period.String()),
 		slog.String("expired_time", expiredTime.String()),
+		slog.String("pending_expired_time", a.deps.Config.PendingExpired.String()),
 	)
 
 	ticker := time.NewTicker(period)
@@ -219,7 +220,7 @@ func (a *App) checkExpiredCommands(period, expiredTime time.Duration, log *slog.
 	defer cancel()
 
 	startTime := time.Now()
-	err := a.managerService.ManagerService.MarkExpiredAsError(ctx, expiredTime)
+	err := a.managerService.ManagerService.MarkExpiredAsError(ctx, expiredTime, a.deps.Config.PendingExpired)
 	duration := time.Since(startTime)
 
 	if err != nil {

@@ -136,6 +136,7 @@ func (a *PostgresDataAdapter) PollCommands(ctx context.Context, routerSerial str
                 acked_at
         )
         SELECT * FROM updated_commands
+        ORDER BY created_at, id
     `, domain.CommandStatusSent, time.Now(), routerSerial, domain.CommandStatusPending)
 
 	if err != nil {
@@ -161,8 +162,10 @@ func (a *PostgresDataAdapter) PollCommands(ctx context.Context, routerSerial str
 			return nil, err
 		}
 
-		if err := json.Unmarshal(payloadBytes, &cmd.Payload); err != nil {
-			return nil, err
+		if len(payloadBytes) > 0 {
+			if err := json.Unmarshal(payloadBytes, &cmd.Payload); err != nil {
+				return nil, err
+			}
 		}
 
 		commands = append(commands, cmd)
@@ -208,7 +211,6 @@ func (a *PostgresDataAdapter) AckCommand(ctx context.Context, routerSerial strin
 	if errExec != nil {
 		return errExec
 	}
-	fmt.Sprintf("RowsAffected: %d", tag.RowsAffected())
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("ack failed: no matching command with id=%s and router_serial=%s in SENT status", commandID, routerSerial)
 	}
@@ -224,25 +226,36 @@ func (a *PostgresDataAdapter) AckCommand(ctx context.Context, routerSerial strin
 	return tx.Commit(ctx)
 }
 
-func (a *PostgresDataAdapter) MarkExpiredAsError(ctx context.Context, timeout time.Duration) error {
+// MarkExpiredAsError переводит в ERROR команды, которые роутер забрал, но не подтвердил за sentTimeout,
+// и команды, которые никто не забрал за pendingTimeout (pendingTimeout <= 0 — PENDING не протухают).
+func (a *PostgresDataAdapter) MarkExpiredAsError(ctx context.Context, sentTimeout, pendingTimeout time.Duration) error {
 	tx, err := a.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	query := `
+	now := time.Now()
+	_, err = tx.Exec(ctx, `
 		UPDATE commands
 		SET status = $1
 		WHERE status = $2
 		  AND sent_at < $3
-	`
-
-	deadline := time.Now().Add(-timeout)
-
-	_, err = tx.Exec(ctx, query, domain.CommandStatusError, domain.CommandStatusSent, deadline)
+	`, domain.CommandStatusError, domain.CommandStatusSent, now.Add(-sentTimeout))
 	if err != nil {
 		return err
+	}
+
+	if pendingTimeout > 0 {
+		_, err = tx.Exec(ctx, `
+			UPDATE commands
+			SET status = $1
+			WHERE status = $2
+			  AND created_at < $3
+		`, domain.CommandStatusError, domain.CommandStatusPending, now.Add(-pendingTimeout))
+		if err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit(ctx)

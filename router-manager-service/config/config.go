@@ -15,6 +15,7 @@ type Config struct {
 	DBName                 string
 	Profile                string
 	TimeExpired            time.Duration
+	PendingExpired         time.Duration
 	CheckExpiredInterval   time.Duration
 	MigrationPath          string
 	AlloyUrl               string
@@ -42,6 +43,7 @@ func LoadConfig() *Config {
 		DBName:                 getEnvOrDefault("APP_ROUTER_MANAGER_DATASOURCE_DB", "router_db"),
 		Profile:                getEnvOrDefault("PROFILE", "local"),
 		TimeExpired:            getTimeOrDefault("APP_ROUTER_MANAGER_SENT_EXPIRED", "1m"),
+		PendingExpired:         getTimeOrDefault("APP_ROUTER_MANAGER_PENDING_EXPIRED", "24h"),
 		CheckExpiredInterval:   getTimeOrDefault("APP_ROUTER_MANAGER_CHECK_EXPIRED_INTERVAL", "30s"),
 		AlloyUrl:               getEnvOrDefault("APP_ROUTER_MANAGER_SERVICE_TRACING_OTLP_ENDPOINT_GRPC", "http://localhost:4317"),
 		RedisUrl:               getEnvOrDefault("APP_ROUTER_MANAGER_REDIS_HOST", "localhost"),
@@ -70,15 +72,16 @@ func getEnvOrDefault(key, defaultValue string) string {
 func getTimeOrDefault(key, defaultValue string) time.Duration {
 	log := util.GetLogger(context.Background())
 	if value := os.Getenv(key); value != "" {
-		duration, err := time.ParseDuration(os.Getenv(key))
-		if err != nil {
-			log.Error("неверный формат PollInterval в ENV " + key)
+		duration, err := time.ParseDuration(value)
+		if err == nil {
+			return duration
 		}
-		return duration
+		log.Error("неверный формат длительности в ENV, беру значение по умолчанию",
+			"env", key, "value", value, "default", defaultValue)
 	}
 	duration, err := time.ParseDuration(defaultValue)
 	if err != nil {
-		log.Error("неверный формат PollInterval в defaultValue, ENV " + key)
+		log.Error("неверный формат длительности по умолчанию", "env", key, "default", defaultValue)
 	}
 	return duration
 }
