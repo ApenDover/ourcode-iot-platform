@@ -1,6 +1,7 @@
 package ts.andrey.devicecollector.integration;
 
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.Counter;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,6 @@ import ts.andrey.devicecollector.testutils.KafkaProducerUtil;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -110,7 +110,8 @@ class DeviceCollectorProcessingIT extends BaseIntegrationTest {
                     assertEquals("idforshard0", entityUpdate.getDeviceId());
                     assertEquals("deviceType", entityUpdate.getDeviceType());
                     assertEquals("updated", entityUpdate.getMeta());
-                    assertEquals(Instant.ofEpochMilli(600L), entityUpdate.getCreatedAt());
+                    // created_at — время первой регистрации, обновление его не меняет
+                    assertEquals(Instant.ofEpochMilli(300L), entityUpdate.getCreatedAt());
                 });
 
         // DEVICE ONE SAVED TO SHARD 0
@@ -123,6 +124,7 @@ class DeviceCollectorProcessingIT extends BaseIntegrationTest {
                         DateUtil.getFromString(rs.getString("created_at")),
                         "0",
                         0L,
+                        rs.getString("application"),
                         "READY",
                         rs.getString("meta")
                 ),
@@ -133,7 +135,7 @@ class DeviceCollectorProcessingIT extends BaseIntegrationTest {
         assertEquals("idforshard0", expectedFromShardOne.getDeviceId());
         assertEquals("deviceType", expectedFromShardOne.getDeviceType());
         assertEquals("updated", expectedFromShardOne.getMeta());
-        assertEquals(Instant.ofEpochMilli(600L), expectedFromShardOne.getCreatedAt());
+        assertEquals(Instant.ofEpochMilli(300L), expectedFromShardOne.getCreatedAt());
 
         // DEVICE TWO NOT SAVED TO SHARD 0
         final var emptyResultExOne = assertThrows(EmptyResultDataAccessException.class,
@@ -146,6 +148,7 @@ class DeviceCollectorProcessingIT extends BaseIntegrationTest {
                                 DateUtil.getFromString(rs.getString("created_at")),
                                 "0",
                                 0L,
+                                rs.getString("application"),
                                 "READY",
                                 rs.getString("meta")
                         ),
@@ -165,6 +168,7 @@ class DeviceCollectorProcessingIT extends BaseIntegrationTest {
                         DateUtil.getFromString(rs.getString("created_at")),
                         "0",
                         0L,
+                        rs.getString("application"),
                         "READY",
                         rs.getString("meta")
                 ),
@@ -188,6 +192,7 @@ class DeviceCollectorProcessingIT extends BaseIntegrationTest {
                                 DateUtil.getFromString(rs.getString("created_at")),
                                 "0",
                                 0L,
+                                rs.getString("application"),
                                 "READY",
                                 rs.getString("meta")
                         ),
@@ -197,11 +202,12 @@ class DeviceCollectorProcessingIT extends BaseIntegrationTest {
 
         assertEquals("Incorrect result size: expected 1, actual 0", emptyResultExTwo.getMessage());
 
-        final var counter = Objects.requireNonNull(meterRegistry.find("device.postgres.success")
-                        .counter())
-                .count();
+        // по одному инкременту на каждое сохранение: deviceOne, deviceTwo и обновление deviceOne
+        final var counter = meterRegistry.find("device_collector_postgres_success").counters().stream()
+                .mapToDouble(Counter::count)
+                .sum();
 
-        assertEquals(2.0, counter);
+        assertEquals(3.0, counter);
     }
 
 }

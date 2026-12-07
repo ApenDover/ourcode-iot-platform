@@ -23,6 +23,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.when;
 
@@ -69,7 +70,7 @@ class DeviceCollectorWithMockProcessingIT extends BaseIntegrationTest {
         final var deviceOne = DummyTDF.device.getForShardOne();
         final var deviceTwo = DummyTDF.device.getForShardTwo();
         final var toSend = List.of(deviceOne, deviceTwo);
-        when(deviceBatchRepository.batchUpsert(anyList()))
+        when(deviceBatchRepository.batchUpsert(anyList(), anyBoolean()))
                 .thenThrow(new DataIntegrityViolationException("Simulated DB error"));
 
         // WHEN

@@ -29,7 +29,14 @@ public class KafkaDeviceConsumer {
         final var start = System.nanoTime();
         try {
             final var devices = new ArrayList<Device>();
-            records.forEach(message -> devices.add(message.value()));
+            records.forEach(message -> {
+                if (message.value() == null) {
+                    log.error("Сообщение {}-{}@{} не десериализовано, пропускаю",
+                            message.topic(), message.partition(), message.offset());
+                    return;
+                }
+                devices.add(message.value());
+            });
             log.info("Получена пачка из [{}] девайсов", devices.size());
             log.debug("Получены девайсы: [{}]", devices);
             deviceService.createOrUpdateDevice(devices);

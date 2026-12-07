@@ -102,7 +102,7 @@ app:
     logicTable: t_device
     shardingColumn: device_id
     shardCount: 2
-    algorithmExpression: shard$->{Math.abs(device_id.hashCode()) %% %s}
+    algorithmExpression: shard$->{Math.abs(device_id.hashCode() %% %s)}
   postgres:
     retry:
       max-attempts: 3

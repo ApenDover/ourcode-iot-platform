@@ -84,8 +84,10 @@ spring:
       group-id: ${SPRING_KAFKA_CONSUMER_GROUP_ID:device-group}
       auto-offset-reset: ${SPRING_KAFKA_CONSUMER_AUTO_OFFSET_RESET:earliest}
       key-deserializer: ${SPRING_KAFKA_CONSUMER_KEY_DESERIALIZER:org.apache.kafka.common.serialization.StringDeserializer}
-      value-deserializer: ${SPRING_KAFKA_CONSUMER_VALUE_DESERIALIZER:io.confluent.kafka.serializers.KafkaAvroDeserializer}
+      # ErrorHandlingDeserializer: битое сообщение приходит как null, а не блокирует партицию бесконечными повторами
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
+        spring.deserializer.value.delegate.class: ${SPRING_KAFKA_CONSUMER_VALUE_DESERIALIZER:io.confluent.kafka.serializers.KafkaAvroDeserializer}
         schema.registry.url: ${SPRING_KAFKA_CONSUMER_PROPERTIES_SCHEMA_REGISTRY_URL:http://schema-registry:8081}
         specific.avro.reader: ${SPRING_KAFKA_CONSUMER_PROPERTIES_SPECIFIC_AVRO_READER:true}
         avro.remove.java.properties: ${SPRING_KAFKA_CONSUMER_PROPERTIES_AVRO_REMOVE_JAVA_PROPERTIES:true}
@@ -101,7 +103,7 @@ app:
     logicTable: ${APP_SHARDINGSPHERE_LOGIC_TABLE:t_device}
     shardingColumn: ${APP_SHARDINGSPHERE_SHARDING_COLUMN:device_id}
     shardCount: ${APP_SHARDINGSPHERE_SHARD_COUNT:2}
-    algorithmExpression: ${APP_SHARDINGSPHERE_ALGORITHM_EXPRESSION:shard$->{Math.abs(device_id.hashCode()) %% %s}}
+    algorithmExpression: ${APP_SHARDINGSPHERE_ALGORITHM_EXPRESSION:shard$->{Math.abs(device_id.hashCode() %% %s)}}
   postgres:
     retry:
       max-attempts: ${APP_POSTGRES_RETRY_MAX_ATTEMPTS:3}

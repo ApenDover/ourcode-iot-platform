@@ -15,6 +15,8 @@ public interface DeviceMapper {
     @Mapping(target = "etag", ignore = true)
     DeviceEntity toDeviceEntity(Device device);
 
+    // update — признак TECH-события, в БД не хранится; при обратном маппинге это обычное устройство
+    @Mapping(target = "update", constant = "false")
     Device toDevice(DeviceEntity device);
 
     List<DeviceEntity> toDeviceEntityList(List<Device> device);

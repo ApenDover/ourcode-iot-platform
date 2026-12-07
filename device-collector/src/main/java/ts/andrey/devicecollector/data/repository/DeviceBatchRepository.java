@@ -23,16 +23,20 @@ public class DeviceBatchRepository {
 
     private static final String READY_STATE = "READY";
 
-    private static final String SQL = """
-                INSERT INTO public.t_device (id, device_id, device_type, created_at, meta, application, status)
+    private static final String INSERT = """
+            INSERT INTO public.t_device (id, device_id, device_type, created_at, meta, application, status, etag)
             VALUES %s
-                ON CONFLICT (device_id) DO UPDATE SET
-                    device_type = EXCLUDED.device_type,
-                    created_at  = EXCLUDED.created_at,
-                    meta        = EXCLUDED.meta,
-                    application = EXCLUDED.application,
-                    status      = EXCLUDED.status
+            ON CONFLICT (device_id) DO UPDATE SET
+                device_type = EXCLUDED.device_type,
+                meta        = EXCLUDED.meta,
+                application = EXCLUDED.application%s
             """;
+
+    /**
+     * Только для TECH-событий (update=true): роутер выполнил команду, сага закрывается.
+     * Обычное событие не должно сбрасывать UPDATING, иначе сага «закроется» до выполнения команды.
+     */
+    private static final String COMPLETE_UPDATE = ",\n    status      = EXCLUDED.status";
 
     @Value("${app.shardingSphere.shardCount}")
     private Integer shardCount;
@@ -43,16 +47,22 @@ public class DeviceBatchRepository {
     private final PostgresMetrics postgresMetrics;
     private final JdbcTemplate jdbcTemplate;
 
-    public int batchUpsert(List<DeviceEntity> devices) {
+    /**
+     * Upsert пачки устройств. created_at при обновлении не трогается — это время первой регистрации.
+     * Пачка не должна содержать повторяющихся device_id: Postgres не обновляет одну строку дважды за запрос.
+     *
+     * @param completeUpdate true — пачка из TECH-событий, статус переводится в READY
+     */
+    public int batchUpsert(List<DeviceEntity> devices, boolean completeUpdate) {
         if (devices == null || devices.isEmpty()) {
             return 0;
         }
 
         final var placeholders = devices.stream()
-                .map(_ -> "(?, ?, ?, ?, ?, ?, ?)")
+                .map(_ -> "(?, ?, ?, ?, ?, ?, ?, 0)")
                 .collect(Collectors.joining(", "));
 
-        final var sql = SQL.formatted(placeholders);
+        final var sql = INSERT.formatted(placeholders, completeUpdate ? COMPLETE_UPDATE : "");
 
         final var params = new ArrayList<>();
         devices.forEach(device -> {
@@ -66,7 +76,7 @@ public class DeviceBatchRepository {
         });
         final var updated = jdbcTemplate.update(sql, params.toArray());
 
-        log.info("сохраняю устройства: [{}]", devices.size());
+        log.info("сохраняю устройства: [{}], завершение обновления: [{}]", devices.size(), completeUpdate);
 
         devices.forEach(d -> {
             final var shard = ShardUtil.getShardNameByString(d.getDeviceId(), shardCount);
