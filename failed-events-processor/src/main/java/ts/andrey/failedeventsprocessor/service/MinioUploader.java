@@ -1,6 +1,7 @@
 package ts.andrey.failedeventsprocessor.service;
 
 import io.minio.MinioClient;
+import io.opentelemetry.api.trace.Span;
 import io.minio.PutObjectArgs;
 import io.minio.errors.ErrorResponseException;
 import io.minio.errors.InsufficientDataException;
@@ -10,7 +11,6 @@ import io.minio.errors.ServerException;
 import io.minio.errors.XmlParserException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
 import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Component;
@@ -20,6 +20,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.util.Map;
 
 @Slf4j
 @Component
@@ -27,11 +28,12 @@ import java.security.NoSuchAlgorithmException;
 public class MinioUploader {
 
     private static final String CONTENT_TYPE = "application/json";
+    private static final String TRACE_ID = "trace-id";
 
     private final MinioClient minioClient;
 
     @Retryable(
-            retryFor = DataAccessException.class,
+            retryFor = FailedEventException.class,
             maxAttemptsExpression = "${minio.retry.max-attempts:3}",
             backoff = @Backoff(
                     delayExpression = "${minio.retry.initial-delay:1000}",
@@ -47,6 +49,8 @@ public class MinioUploader {
                         .object(fileName)
                         .stream(new ByteArrayInputStream(bytes), bytes.length, -1)
                         .contentType(CONTENT_TYPE)
+                        // trace id в метаданных объекта: по нему ошибка ищется в логах и Tempo
+                        .userMetadata(Map.of(TRACE_ID, Span.current().getSpanContext().getTraceId()))
                         .build()
             );
             log.info("Uploaded file: {}", fileName);
