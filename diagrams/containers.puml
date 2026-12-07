@@ -1,30 +1,66 @@
 @startuml Containers
-!includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+' C2 — контейнеры IoT-платформы (соответствует infrastructure/docker-compose.yml)
+!include <C4/C4_Container>
 
-Person(engineer, "Инженер")
-Container_Boundary(platform, "IoT Platform") {
-    Container(api, "Device Service", "Spring Boot", "Управление IoT-устройствами")
-    Container(processing, "Analytics Service", "Python", "Обработка телеметрии")
-    ContainerDb(pg, "PostgreSQL", "Database", "Реляционная БД для конфигураций")
-    ContainerDb(cassandra, "Cassandra", "NoSQL Database", "Хранилище телеметрии")
-    Container(queue, "Kafka", "Message Broker", "Очередь сообщений для событий")
-    Container(cache, "Redis", "In-Memory Cache", "Кэш и Pub/Sub")
-    Container(ext_auth, "Keycloak", "Identity Server", "SSO/OAuth2 сервер")
-    Container(ext_bpm, "Camunda", "BPM Engine", "Движок workflow процессов")
-    Container(minio, "MinIO", "Object Storage", "Хранение файлов (S3 API)")
+title C2. Контейнеры IoT-платформы
+
+Person(operator, "Оператор")
+System_Ext(router, "Роутер", "Go, имитация устройства")
+System_Ext(keycloak, "Keycloak", "OIDC, realm iot-platform")
+
+System_Boundary(platform, "IoT-платформа") {
+    Container(orchestrator, "orchestrator", "Spring Boot", "Единая точка входа: CRUD устройств, события, команды, сага обновления версии с компенсацией, идемпотентность")
+    ContainerDb(redisOrch, "redis-orchestrator", "Redis", "Ответы саги по ключу идемпотентности + блокировка выполняющегося запроса")
+
+    Container(deviceService, "device-service", "Spring Boot + ShardingSphere-JDBC", "CRUD устройств, шаги саги: версия + статус UPDATING, откат; etag как compare-and-set")
+    ContainerDb(redisDev, "redis", "Redis", "Кэш устройств")
+    ContainerDb(pgDevices, "postgres1/2 + реплики 1r/2r", "PostgreSQL", "t_device, 2 шарда по device_id, запись в primary, чтение с реплик")
+
+    Container(routerManager, "router-manager-service", "Go, gRPC", "Очередь команд роутерам: SendCommand, PollCommands, AckCommand; просрочка SENT/PENDING → ERROR")
+    ContainerDb(pgRm, "postgres_router_manager", "PostgreSQL", "routers, commands")
+    ContainerDb(redisRm, "redis-rms", "Redis", "Кэш serial → router id")
+
+    ContainerQueue(kafka, "kafka + schema-registry", "Kafka, Avro", "events, device, events.DLT, device.DLT")
+
+    Container(eventCollector, "event-collector", "Spring Boot, Reactor", "events → Cassandra; новые устройства и TECH-сигналы → топик device")
+    Container(deviceCollector, "device-collector", "Spring Boot + ShardingSphere-JDBC", "device → upsert в t_device; TECH закрывает сагу (status=READY)")
+    Container(eventService, "event-service", "Spring Boot", "Чтение событий: по id и по фильтру с курсорной пагинацией")
+    ContainerDb(cassandra, "cassandra", "Cassandra", "device_events, device_events_key, deviceIds")
+
+    Container(fep, "failed-events-processor", "Spring Boot", "DLT → JSON-объекты в MinIO")
+    ContainerDb(minio, "minio", "MinIO (S3)", "Архив необработанных сообщений")
+
+    Container(kafkaProducer, "kafka-producer", "Spring Boot", "Тестовый генератор событий и выдача JWT для ручных проверок")
 }
 
-System_Ext(device, "IoT-устройство")
-Rel(device, queue, "Отправка данных (producer)", "Kafka protocol")
-Rel(api, queue, "Чтение данных от устройств (consumer)", "Kafka")
-Rel(api, pg, "Конфигурация устройств", "JDBC")
-Rel(processing, cassandra, "Сохранение телеметрии", "CQL")
-Rel(processing, pg, "Параметры аналитики", "SQL")
-Rel(api, cache, "Кэш активных устройств", "Redis")
-Rel(api, ext_auth, "OAuth2 запрос токена", "HTTP/JSON")
-Rel(engineer, ext_auth, "Вход в систему", "Keycloak (OIDC)")
-Rel(engineer, ext_bpm, "Мониторинг процессов", "HTTP (Camunda Cockpit)")
-Rel(api, ext_bpm, "Запуск бизнес-процесса при событии", "REST API")
-Rel(api, minio, "Загрузка/выгрузка файлов (например, прошивки)", "S3 API")
+Rel(operator, orchestrator, "REST + JWT", "HTTP :8879")
+Rel(orchestrator, keycloak, "JWKS: проверка JWT", "HTTP")
+Rel(deviceService, keycloak, "JWKS: проверка JWT", "HTTP")
+Rel(orchestrator, redisOrch, "Идемпотентность", "RESP")
+Rel(orchestrator, deviceService, "CRUD, version, rollback (JWT пользователя)", "REST/Feign")
+Rel(orchestrator, eventService, "События (JWT пользователя)", "REST/Feign")
+Rel(orchestrator, routerManager, "SendCommand, Poll, Ack", "gRPC, дедлайн 5s")
 
+Rel(deviceService, redisDev, "Кэш", "RESP")
+Rel(deviceService, pgDevices, "Чтение/запись", "JDBC")
+
+Rel(router, routerManager, "PollCommands, AckCommand", "gRPC")
+Rel(router, kafka, "STATUS / TECH события", "Kafka, Avro")
+Rel(routerManager, pgRm, "Команды и роутеры", "pgx")
+Rel(routerManager, redisRm, "Кэш роутеров", "RESP")
+
+Rel(kafkaProducer, kafka, "Сгенерированные события", "Kafka, Avro")
+Rel(kafkaProducer, keycloak, "Получение JWT (password grant)", "HTTP")
+
+Rel(kafka, eventCollector, "events")
+Rel(eventCollector, cassandra, "События, ключи, известные deviceId", "CQL")
+Rel(eventCollector, kafka, "device, events.DLT")
+Rel(kafka, deviceCollector, "device")
+Rel(deviceCollector, pgDevices, "Upsert", "JDBC")
+Rel(deviceCollector, kafka, "device.DLT")
+Rel(eventService, cassandra, "Чтение", "CQL")
+Rel(kafka, fep, "events.DLT, device.DLT")
+Rel(fep, minio, "JSON", "S3")
+
+SHOW_LEGEND()
 @enduml

@@ -1,22 +1,35 @@
 @startuml
-actor INVOKE
-participant "Controller" as CTL #lightblue
-participant "CassandraService" as CS #lightblue
-participant "EventMapper" as EM #lightblue
+title event-service: событие по id и список по фильтру
+
+actor "orchestrator" as INVOKE
+participant "EventController" as CTL #lightblue
+participant "CassandraServiceImpl" as CS #lightblue
 participant "DeviceEventDataService" as DS #lightblue
 participant "CriteriaRepository" as CR #lightblue
-participant "Cassandra" as DB
+database "Cassandra" as DB
 
-INVOKE -> CTL : request
-CTL -> CS : вызов
-CS -> DS : вызов
-DS -> CR : вызов
-CR -> DB : запрос
-DB -> CR : Данные
-CR -> DS : Entity
-DS -> CS : Entity
-CS -> EM : Entity to DTO
-EM -> CS : DTO
-CS -> CTL : DTO
-CTL -> INVOKE : response
+group GET /api/v1/events/{eventId}?device_id=
+  INVOKE -> CTL : request
+  CTL -> CS : getEvent
+  CS -> DS : getEvent
+  DS -> CR : getEventByDeviceIdAndEventId
+  alt ключа нет в LRU-кэше
+    CR -> DB : SELECT device_events_key WHERE event_id=?
+  end
+  CR -> DB : SELECT device_events WHERE device_id, timestamp, event_id
+  DS -> DS : событие этого устройства? иначе 404
+  CS --> CTL : Event
+end
+
+group GET /api/v1/events?device_id&...&type&page_token
+  INVOKE -> CTL : request
+  CTL -> CS : getEventByFilter
+  CS -> CR : slice(фильтры, paging state)
+  CR -> DB : SELECT ... [type=? ALLOW FILTERING] LIMIT page-size
+  opt первая страница
+    CS -> CR : count(те же фильтры)
+  end
+  CS --> CTL : EventPage {events, next_page_token, total?}
+end
+CTL --> INVOKE : response
 @enduml

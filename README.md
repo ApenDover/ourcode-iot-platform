@@ -54,6 +54,30 @@ postman коллекция тут: [postman](infrastructure/postman)
 
 Общая схема: ![iot-system.png](diagrams/common/iot-system.png)
 
+Архитектура в нотации C4 (исходники `.puml` рядом с картинками, рендер — PlantUML со встроенной библиотекой C4):
+
+- C1, системный контекст: [Context.png](diagrams/Context.png)
+- C2, контейнеры: [Containers.png](diagrams/Containers.png)
+- C3, компоненты и последовательности — в разделе каждого сервиса ниже и в [diagrams](diagrams)
+
+## Гарантии и известные ограничения
+
+- **Сага обновления версии** (orchestrator): шаг A — device-service атомарно (compare-and-set по `etag` и статусу)
+  переводит устройство в `UPDATING`; шаг B — команда `UPDATE_VERSION` в router-manager-service. Если шаг B упал,
+  выполняется откат; если упал и откат — ответ `502` с `compensated=false`, устройство остаётся `UPDATING`
+  до ручного `rollback`.
+- **Завершение саги асинхронное**: роутер забирает команду, шлёт TECH-событие (`device.update=true`), event-collector
+  пересылает его в топик `device`, device-collector ставит `status=READY`. Обычные события статус не меняют.
+- **Идемпотентность** `POST /api/v1/devices/{id}/version`: ключ действует в пределах устройства; параллельный запрос с
+  тем же ключом получает `409`, повторный после завершения — сохранённый ответ (TTL 5 минут). При недоступном Redis
+  запрос выполняется без идемпотентности, от двойного запуска защищает etag.
+- **Просрочка команд**: `SENT` без подтверждения дольше `APP_ROUTER_MANAGER_SENT_EXPIRED` и `PENDING` дольше
+  `APP_ROUTER_MANAGER_PENDING_EXPIRED` переводятся в `ERROR`. Статус устройства в device-service при этом не меняется —
+  нужен ручной откат.
+- **event-service без аутентификации**: сервис не проверяет JWT и опубликован на порту `8881`.
+- **DLT**: необработанные сообщения уходят в `events.DLT` / `device.DLT` и архивируются в MinIO
+  (`{дата}_{device|event}_{источник}_{topic}-{partition}-{offset}.json`, trace id — в метаданных объекта).
+
 ---
 
 ## 📄 Настройка
@@ -80,21 +104,17 @@ postman коллекция тут: [postman](infrastructure/postman)
 | `router`                  | GO service имитация устройства                     | -              |
 | `router-manager-service`  | GO service для работы с устройствами               | `8890`, `8891` |
 | `failed-events-processor` | SpringBoot service для обработки сообщений в DLT   | `8880`         |
-| `event-collector`         | SpringBoot service сбор метрик в cassandra         | `8888`         |
+| `event-collector`         | SpringBoot service сбор событий в cassandra        | `8888`         |
 | `device-collector`        | SpringBoot service сбор device в postgress         | `8889`         |
 | `device-service`          | SpringBoot service CRUD device в postgress         | `8886`         |
-| `zookeeper`               | Координация Kafka                                  | `2181`         |
-| `kafka`                   | Брокер Kafka 3.4                                   | `9092`         |
+| `kafka`                   | Брокер Kafka (cp-kafka 7.6, KRaft)                 | `9092`         |
 | `schema-registry`         | Схемы Avro для Kafka                               | `8081`         |
 | `minio`                   | S3-хранилище совместимое с AWS                     | `9000`, `9001` |
-| `camunda`                 | BPM-платформа для бизнес-процессов                 | `8088`         |
 | `postgres1`               | База данных PostgreSQL master 1                    | `5431`         |
 | `postgres2`               | База данных PostgreSQL master 2                    | `5432`         |
 | `postgres1r`              | База данных PostgreSQL replica 1                   | `5433`         |
 | `postgres2r`              | База данных PostgreSQL replica 2                   | `5434`         |
 | `postgres_router_manager` | База данных PostgreSQL router-manager-service      | `5439`         |
-| `postgres-keycloak`       | База данных PostgreSQL для keycloak                | `5430`         |
-| `keycloak`                | IAM-платформа, авторизация                         | `8080`         |
 | `redis`                   | In-memory кэш с паролем (device-service)           | `6379`         |
 | `redis-rms`               | In-memory кэш с паролем (router-manager-service)   | `6377`         |
 | `redis-orchestrator`      | In-memory кэш с паролем (orchestrator)             | `6378`         |
@@ -106,8 +126,13 @@ postman коллекция тут: [postman](infrastructure/postman)
 | `cassandra-exporter`      | Экспорт метрик cassandra для Prometheus            | `9500`         |
 | `postgres-exporter`       | Экспорт метрик postgres для Prometheus             | `9187`         |
 | `kafka-ui`                | Kafka-UI для удобства просмотра                    | `8099`         |
-| `keycloak`                | для orchestrator и device-service                  | `7878`         |
+| `keycloak`                | IAM, JWT для orchestrator и device-service         | `7878`         |
 | `nexus`                   | nexus для выгрузки библиотек                       | `7777`         |
+| `loki`                    | Хранилище логов                                    | -              |
+| `tempo`                   | Хранилище трейсов                                  | `3200`         |
+| `alloy`                   | Сбор логов и трейсов (OTLP)                        | `4317`, `4318` |
+| `cadvisor`                | Метрики контейнеров                                | `8180`         |
+| `node-exporter`           | Метрики хоста                                      | `9111`         |
 
 ⚠️ **Важно:**  Убедитесь, что у Docker достаточно памяти и CPU. В Docker Desktop (Windows/Mac) можно выделить, например, 4+ ГБ RAM. Иначе рискуете столкнуться с тормозами или перезапусками контейнеров (особенно Java-сервисы как Keycloak могут потреблять >512МБ).
 
@@ -231,7 +256,8 @@ API: [orchestrator-api.yml](orchestrator/src/main/resources/openapi/orchestrator
 - подписывается на Kafka-топик events,
 - получает события в формате Avro (валидация через Schema Registry),
 - сохраняет события в Apache Cassandra для аналитики,
-- публикует уникальные deviceid в отдельный Kafka-топик device.
+- публикует в Kafka-топик device новые устройства и все TECH-события (сигнал завершения саги от роутера);
+  устройство помечается известным только после успешной отправки.
 
 <details>
 
@@ -364,7 +390,7 @@ API: [event-api.yml](event-service/src/main/resources/openapi/event-api.yml)
 
 ### API Documentation
 
-OpenAPI спецификация: [DeviceV1Api.pdf](infrastructure/api/DeviceV1Api.pdf)
+OpenAPI спецификация: [device-api.yml](device-api/src/main/resources/openapi/device-api.yml)
 
 Для отправки запросов на end-point согласно спецификации, необходимо создать JWT токен, для
 этого есть отдельный endPoint в [kafka-producer](kafka-producer)

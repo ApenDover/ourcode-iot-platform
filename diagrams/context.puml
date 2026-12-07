@@ -1,16 +1,25 @@
 @startuml Context
-!includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+' C1 — системный контекст IoT-платформы
+!include <C4/C4_Context>
 
-Person(engineer, "Инженер", "DevOps-инженер, настраивающий платформу")
-System(System_IoT, "IoT Microservice Platform", "Микросервисная IoT-платформа")
-System_Ext(device, "IoT-устройство", "Внешний датчик или контроллер, отправляет данные")
-System_Ext(keycloak, "Keycloak", "Сервер аутентификации (SSO)")
-System_Ext(grafana, "Grafana", "Мониторинг и дашборды")
+title C1. Системный контекст IoT-платформы
 
-Rel(engineer, System_IoT, "Управление и мониторинг платформы", "HTTP/REST, UI")
-Rel(device, System_IoT, "Телеметрия и команды", "MQTT/HTTP")
-Rel(engineer, grafana, "Просмотр метрик и логов", "HTTP (dashboards)")
-Rel(System_IoT, keycloak, "Запрос токена / проверка JWT", "OIDC")
-Rel(System_IoT, grafana, "Экспорт метрик и логов", "Prometheus, Loki")
+Person(operator, "Оператор", "Управляет устройствами и обновлением их версий через API оркестратора")
+Person(engineer, "Инженер эксплуатации", "Следит за метриками, логами, трейсами и DLT")
 
+System(iot, "IoT-платформа", "Принимает события устройств, хранит устройства и события, отправляет команды роутерам (сага обновления версии)")
+
+System_Ext(router, "Роутер (IoT-устройство)", "Go. Опрашивает команды по gRPC, подтверждает их, шлёт события STATUS/TECH в Kafka")
+System_Ext(keycloak, "Keycloak", "OIDC: выдаёт JWT, публикует ключи для проверки подписи")
+System_Ext(observability, "Наблюдаемость", "Grafana, Prometheus, Loki, Tempo, Alloy")
+
+Rel(operator, keycloak, "Получает JWT", "OIDC")
+Rel(operator, iot, "Устройства, события, команды, обновление версии", "HTTPS/REST + JWT")
+Rel(router, iot, "PollCommands / AckCommand", "gRPC")
+Rel(router, iot, "События устройства", "Kafka, Avro")
+Rel(iot, keycloak, "Проверка подписи JWT (JWKS)", "HTTPS")
+Rel(iot, observability, "Метрики, логи, трейсы", "Prometheus scrape, OTLP")
+Rel(engineer, observability, "Дашборды, логи, трейсы", "HTTPS")
+
+SHOW_LEGEND()
 @enduml

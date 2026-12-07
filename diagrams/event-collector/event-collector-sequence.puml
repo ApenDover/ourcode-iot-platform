@@ -1,34 +1,35 @@
 @startuml
-actor KafkaBroker
-participant "DeviceEventConsumer" as DEC  #lightblue
-participant "SchemaRegistry" as AVRO
-participant "CollectorFacade" as KF  #lightblue
-participant "DeviceService" as DS  #lightblue
-participant "DeviceEventService" as DES  #lightblue
+title event-collector: обработка батча событий
+
+queue "Kafka: events" as K
+participant "KafkaDeviceEventConsumer" as DEC #lightblue
+participant "CollectorFacade" as F #lightblue
+participant "DeviceServiceImpl" as DS #lightblue
+participant "DeduplicateServiceImpl" as DD #lightblue
 participant "SimpleCache" as CACHE #lightblue
-participant "DeviceEventRepository" as REPO  #lightblue
-participant "Cassandra" as DB
-participant "KafkaProducer" as KP  #lightblue
-participant "Kafka" as KAFKA
+database "Cassandra" as DB
+queue "Kafka: device / events.DLT" as OUT
+participant "EventServiceImpl /\nDeviceEventDataService" as ES #lightblue
 
-KafkaBroker --> DEC : события в Avro (DeviceEvents)
-DEC -> AVRO : десериализация Avro
-AVRO -> DEC : DeviceEvents
-DEC -> KF : DeviceEvents
-KF -> DS : DeviceEvents
+K -> DEC : батч DeviceEvent (Avro)
+DEC -> F : события (без битых записей)
 
-alt Проверка дедупликации
-    DS -> CACHE : проверка deviceId
-    DS -> REPO : существует?
-    opt Если не существует
-        KF -> KP : отправить в "device" topic
-        KP --> KAFKA : отправить
-    end
+== 1. Устройства ==
+F -> DS : sendUniqueDeviceids
+DS -> DD : getUniqueDevices
+DD -> CACHE : известен ли deviceId
+DD -> DB : SELECT deviceIds WHERE id IN (...)
+DD --> DS : новые устройства
+DS -> OUT : device: новые + TECH (update=true), ожидание отправки
+DS -> DD : markAsKnown(новые)
+DD -> DB : INSERT deviceIds
+
+== 2. События ==
+F -> ES : saveEvents
+ES -> DB : пачками: device_events_key, затем device_events
+alt ошибка пачки
+  ES -> DB : поштучно с повторами (ключ + событие)
+  ES -> OUT : events.DLT после исчерпания повторов
 end
-
-KF -> DES : DeviceEvents
-DES -> REPO : сохранить все события
-REPO -> DB : сохранить
-DES -> CACHE : кешировать все deviceId
-
+ES -> CACHE : putAll(deviceId)
 @enduml

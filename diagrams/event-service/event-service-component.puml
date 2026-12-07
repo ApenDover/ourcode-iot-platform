@@ -1,20 +1,26 @@
 @startuml
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+!include <C4/C4_Component>
 
-Container_Boundary(app, "event-collector") {
-    Component(controller, "EventController", "Контроллер", "class")
-    Component(caservice, "CassandraService", "Маппинг и логика", "class")
-    Component(mapper, "EventMapper", "маппинг", "class")
-    Component(dataservice, "DeviceEventDataService", "Слой работы с данными", "class")
-    Component(repo, "CriteriaRepository", "Репозиторий", "class")
+title C3. event-service
+
+Container_Boundary(app, "event-service") {
+    Component(controller, "EventController", "REST, OpenAPI EventsV1Api", "GET /api/v1/events/{eventId}, GET /api/v1/events")
+    Component(service, "CassandraServiceImpl", "service", "Курсорная пагинация (paging state в page_token), total только на первой странице")
+    Component(mapper, "EventMapper", "MapStruct", "Entity → DTO")
+    Component(data, "DeviceEventDataService", "service", "Проверка, что событие принадлежит устройству")
+    Component(repo, "CriteriaRepository", "CassandraTemplate", "Фильтры device_id, timestamp, type; LRU-кэш eventId → ключ (10 000)")
+    Component(handler, "GlobalExceptionHandler", "ControllerAdvice", "404 / 400 / 500")
 }
 
-System_Ext(cassandra, "Cassandra", "Постоянное хранилище", "storage")
+System_Ext(orchestrator, "orchestrator")
+SystemDb_Ext(cassandra, "Cassandra", "device_events, device_events_key")
 
-Rel("controller", "caservice", "вызов")
-Rel("caservice", "mapper", "маппинг")
-Rel("caservice", "dataservice", "вызов")
-Rel("dataservice", "repo", "вызов")
-Rel("repo", "cassandra", "вызов")
+Rel(orchestrator, controller, "REST")
+Rel(controller, service, "")
+Rel(service, data, "")
+Rel(service, mapper, "")
+Rel(data, repo, "")
+Rel(repo, cassandra, "", "CQL")
+Rel_L(controller, handler, "исключения")
 
 @enduml

@@ -1,17 +1,21 @@
 @startuml
-actor KafkaBroker
-participant "SchemaRegistry" as AVRO
-participant "Consumer" as DC  #lightblue
-participant "ErrorProcessor" as DS  #lightblue
-participant "MinioUploader" as REPO  #lightblue
-participant "Minio" as DB
+title failed-events-processor: архивирование DLT
 
-KafkaBroker --> DC : события в Avro (DeviceEventsError)
-DC -> AVRO : десериализация Avro
-AVRO -> DC : ErrorMessage
-DC -> DS : ErrorMessage
+queue "Kafka: *.DLT" as K
+participant "ErrorConsumer" as DC #lightblue
+participant "ErrorProcessor" as EP #lightblue
+participant "MinioUploader" as UP #lightblue
+database "MinIO" as DB
 
-DS -> REPO : сохранить
-REPO -> DB : сохранить
-
+K -> DC : батч DeviceError / DeviceEventError
+loop каждая запись
+  DC -> EP : ConsumerRecord
+  EP -> EP : JSON + имя\n{дата}_{device|event}_{errorSource}_{topic}-{partition}-{offset}.json
+  EP -> UP : uploadToMinio
+  UP -> DB : putObject (повтор с backoff при ошибке)
+end
+note right of DB
+  Повторная доставка той же записи
+  перезаписывает тот же объект, без дублей
+end note
 @enduml

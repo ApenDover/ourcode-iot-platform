@@ -1,41 +1,36 @@
 @startuml
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+!include <C4/C4_Component>
 
-AddElementTag("microservice", $bgColor="#E6F3F7", $fontColor="#333333", $borderColor="#3F668F")
-AddElementTag("storage", $bgColor="#F7E9E6", $fontColor="#333333", $borderColor="#8F3F3F")
-AddElementTag("queue", $bgColor="#E6F7E6", $fontColor="#333333", $borderColor="#3F8F5F")
+title C3. event-collector
 
 Container_Boundary(app, "event-collector") {
-    Component(consumer, "DeviceEventConsumer", "Кафка-консьюмер", "class")
-    Component(collector, "CollectorFacade", "Оркестратор процесса", "class")
-    Component(deduplicate_service, "DeduplicateService", "Поиск новых девайсов", "class")
-    Component(device_event_service, "DeviceEventService", "Обработка событий", "class")
-    Component(cache, "SimpleCache", "In-memory кеш", "storage")
-    Component(event_data_service, "DeviceEventDataService", "repository", "class")
-    Component(device_service, "DeviceService", "отправка в kafka", "class")
-    Component(producer, "DeviceEventProducer", "Кафка-продюсер", "class")
+    Component(consumer, "KafkaDeviceEventConsumer", "batch @KafkaListener", "ErrorHandlingDeserializer: битые записи пропускаются с логом")
+    Component(facade, "CollectorFacade", "service", "Сначала устройства, затем события; исключение → весь батч в events.DLT")
+    Component(device_service, "DeviceServiceImpl", "service", "Новые устройства + все TECH → топик device; после отправки помечает id известными")
+    Component(dedup, "DeduplicateServiceImpl", "service", "Отсеивает известные deviceId: SimpleCache, затем Cassandra deviceIds")
+    Component(cache, "SimpleCache", "in-memory", "Скользящий TTL")
+    Component(event_service, "EventServiceImpl", "service", "Сохранение событий, кэширование deviceId")
+    Component(device_data, "DeviceDataService", "reactive Cassandra", "deviceIds: поиск и сохранение")
+    Component(event_data, "DeviceEventDataService", "reactive Cassandra", "Пачками с ограниченным параллелизмом: ключ события, затем событие; при ошибке — поштучно с backoff, затем events.DLT")
+    Component(producer, "KafkaProducerImpl / KafkaDltProducerImpl", "iot-common", "device, events.DLT")
 }
 
-System_Ext(kafka, "Apache Kafka", "Топик device-events", "queue")
-System_Ext(schema_reg, "Schema Registry", "Avro-схемы", "storage")
-System_Ext(cassandra, "Cassandra", "Постоянное хранилище", "storage")
+System_Ext(kafka, "Kafka + Schema Registry", "events, device, events.DLT")
+SystemDb_Ext(cassandra, "Cassandra", "device_events, device_events_key, deviceIds")
 
-Rel(kafka, consumer, "Чтение сообщений", "Kafka")
-Rel(consumer, schema_reg, "Получение схемы", "HTTP")
-Rel(consumer, collector, "Передача сообщения", "Java-вызов")
-
-Rel(collector, deduplicate_service, "Поиск новых девайсов", "Java-вызов")
-Rel(collector, device_event_service, "Обработка событий", "Java-вызов")
-Rel(collector, device_service, "обработка новых девайсов", "Java-вызов")
-
-Rel(deduplicate_service, cache, "Проверка в cache", "Java-вызов")
-Rel(deduplicate_service, event_data_service, "Проверка в cassandra", "Java-вызов")
-Rel(event_data_service, cassandra, "Проверка в cassandra", "CQL")
-
-Rel(device_event_service, event_data_service, "Сохранить все события]", "Java-вызов")
-Rel(event_data_service, cassandra, "Сохранить события", "CQL")
-
-Rel(device_event_service, cache, "Кешировать устройства", "Java-вызов")
-Rel(device_service, producer, "Отправить новые устройства в топик", "Java-вызов")
+Rel(kafka, consumer, "events (Avro)")
+Rel(consumer, facade, "")
+Rel(facade, device_service, "1. устройства")
+Rel(device_service, dedup, "getUniqueDevices / markAsKnown")
+Rel(dedup, cache, "contains")
+Rel(dedup, device_data, "")
+Rel(device_service, producer, "Device")
+Rel(facade, event_service, "2. события")
+Rel(event_service, event_data, "saveAll")
+Rel(event_service, cache, "putAll")
+Rel(event_data, producer, "DeviceEventError")
+Rel(device_data, cassandra, "", "CQL")
+Rel(event_data, cassandra, "", "CQL")
+Rel(producer, kafka, "")
 
 @enduml

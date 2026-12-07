@@ -1,34 +1,31 @@
 @startuml
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+!include <C4/C4_Component>
 
-AddElementTag("microservice", $bgColor="#E6F3F7", $fontColor="#333333", $borderColor="#3F668F")
-AddElementTag("storage", $bgColor="#F7E9E6", $fontColor="#333333", $borderColor="#8F3F3F")
-AddElementTag("queue", $bgColor="#E6F7E6", $fontColor="#333333", $borderColor="#3F8F5F")
+title C3. device-collector
 
 Container_Boundary(app, "device-collector") {
-    Component(consumer, "DeviceConsumer", "Кафка-консьюмер", "class")
-    Component(device_service, "DeviceService", "Оркестратор процесса", "class")
-    Component(device_data_service, "DeviceDataService", "repository", "class")
-    Component(shardingsphere, "ShardingSphere", "shardingsphere", "class")
+    Component(consumer, "KafkaDeviceConsumer", "batch @KafkaListener", "ErrorHandlingDeserializer: битые записи пропускаются с логом")
+    Component(device_service, "DeviceServiceImpl", "service", "")
+    Component(data_service, "DeviceDataService", "@Retryable + @Recover", "Схлопывает дубли device_id (флаг update сохраняется), делит на обычные и TECH, повторяет при сбое БД, иначе — в device.DLT")
+    Component(batch_repo, "DeviceBatchRepository", "JdbcTemplate", "INSERT ... ON CONFLICT (device_id) DO UPDATE; status=READY только для TECH; created_at не меняется")
+    Component(sharding, "ShardingSphere-JDBC", "library", "shard = abs(hash(device_id) % 2)")
+    Component(migration, "MigrationProcessor", "Flyway", "Миграции каждого primary при старте")
+    Component(error_handler, "SimpleBatchErrorHandler", "iot-common", "Исключение из listener → батч в device.DLT")
+    Component(dlt, "KafkaDltProducerImpl", "iot-common", "DeviceError с errorSource=DEVICE_COLLECTOR")
 }
 
-System_Ext(kafka, "Apache Kafka", "Топик device-events", "queue")
-System_Ext(schema_reg, "Schema Registry", "Avro-схемы", "storage")
-System_Ext(postgres_shard_2, "Postgres", "Постоянное хранилище", "storage")
-System_Ext(postgres_shard_1, "Postgres", "Постоянное хранилище", "storage")
-System_Ext(postgres_replica_1, "Postgres", "Постоянное хранилище", "storage")
-System_Ext(postgres_replica_2, "Postgres", "Постоянное хранилище", "storage")
+System_Ext(kafka, "Kafka + Schema Registry", "device, device.DLT")
+SystemDb_Ext(pg, "postgres1 / postgres2", "t_device")
 
-Rel(kafka, consumer, "Чтение сообщений", "Kafka")
-Rel(consumer, schema_reg, "Получение схемы", "HTTP")
-Rel(consumer, device_service, "Передача сообщения", "Java-вызов")
-
-Rel(device_service, device_data_service, "Сохранение\Обновление", "Java-вызов")
-Rel(device_data_service, shardingsphere, "Управление шардирование", "framework")
-
-Rel(shardingsphere, postgres_shard_1, "Сохранение\Обновление", "SQL")
-Rel(shardingsphere, postgres_shard_2, "Сохранение\Обновление", "SQL")
-Rel(postgres_shard_2, postgres_replica_2, "Репликация")
-Rel(postgres_shard_1, postgres_replica_1, "Репликация")
+Rel(kafka, consumer, "device (Avro)")
+Rel(consumer, device_service, "")
+Rel(device_service, data_service, "batchUpsert")
+Rel(data_service, batch_repo, "")
+Rel(batch_repo, sharding, "SQL")
+Rel(sharding, pg, "запись", "JDBC")
+Rel(migration, pg, "Flyway", "JDBC")
+Rel(data_service, dlt, "после исчерпания повторов")
+Rel(error_handler, dlt, "")
+Rel(dlt, kafka, "device.DLT")
 
 @enduml

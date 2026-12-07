@@ -1,23 +1,69 @@
 @startuml
+title Сага обновления версии устройства
 
-actor User
-participant "API Orchestrator" as AO
+actor "Оператор" as User
+participant "orchestrator" as AO
+database "redis-orchestrator" as R
 participant "device-service" as DS
-participant "router-manager" as RM
+participant "router-manager-service" as RM
+participant "router" as RT
+queue "Kafka" as K
+participant "event-collector" as EC
+participant "device-collector" as DC
 
-User -> AO : POST /api/v1/devices/{id}/version {targetVersion}
-== Шаг A: фиксация версии ==
-AO -> DS : PATCH /devices/{id}/version {targetVersion, status=UPDATING}
-DS --> AO : 200 {prevVersion, etag}
-== Шаг B: отправка команды ==
-AO -> RM : sendUpdateVersion(deviceId, targetVersion)
-alt success
-  RM --> AO : {commandId}
-  AO --> User : 200 {prevVersion, targetVersion, commandId}
-else failure
-  RM --> AO : 5xx / timeout
-  AO -> DS : POST /devices/{id}/version/rollback {rollbackTo=prevVersion, status=READY}
-  DS --> AO : 200
-  AO --> User : 502 {error:"ROUTER_MANAGER_FAILED", compensated:true}
+User -> AO : POST /api/v1/devices/{id}/version\n{targetVersion, idempotencyKey}
+opt idempotencyKey задан
+  AO -> R : GET idempotency:update-version:{id}:{key}
+  alt ответ уже есть
+    R --> AO : сохранённый ответ
+    AO --> User : 200 (тот же ответ)
+  else ключ занят параллельным запросом
+    AO -> R : SET ...:lock NX EX 60
+    R --> AO : false
+    AO --> User : 409
+  end
 end
+
+== Шаг A: фиксация версии ==
+AO -> DS : GET /api/v1/devices/{id}
+DS --> AO : device {version, etag, status}
+AO -> DS : PATCH /api/v1/devices/{id}/version {targetVersion, etag}
+note right of DS
+  UPDATE ... SET version, status=UPDATING, etag=etag+1
+  WHERE device_id=? AND etag=? AND status<>UPDATING
+  0 строк → 409
+end note
+DS --> AO : 200 {prevVersion, targetVersion}
+
+== Шаг B: команда роутеру ==
+AO -> RM : gRPC SendCommand(router_serial=id, UPDATE_VERSION, payload)
+alt успех
+  RM --> AO : {created=1, command_id}
+  AO -> R : SET ответ (TTL), DEL lock
+  AO --> User : 200 {prevVersion, targetVersion, commandId}
+else ошибка или дедлайн
+  RM --> AO : gRPC error
+  AO -> DS : POST /api/v1/devices/{id}/version/rollback\n{rollbackVersion=prevVersion, etag+1, READY}
+  alt откат удался
+    DS --> AO : 200
+    AO --> User : 502 {ROUTER_MANAGER_FAILED, compensated=true}
+  else откат не удался
+    DS --> AO : ошибка
+    AO --> User : 502 {compensated=false}\nустройство осталось UPDATING
+  end
+end
+
+== Асинхронное завершение ==
+RT -> RM : PollCommands (PENDING → SENT)
+RT -> K : TECH-событие (device.update=true) в events
+RT -> RM : AckCommand (SENT → ACKED)
+K -> EC : events
+EC -> K : TECH-устройство в device
+K -> DC : device
+DC -> DC : upsert, status=READY
+note over RM
+  Не забранная за 24h (PENDING) или
+  не подтверждённая за 5m (SENT) команда → ERROR.
+  Статус устройства при этом не меняется.
+end note
 @enduml

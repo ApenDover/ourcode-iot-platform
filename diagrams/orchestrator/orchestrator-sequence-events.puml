@@ -1,15 +1,18 @@
 @startuml
+title Чтение событий через orchestrator
 
-actor User
-participant "API Orchestrator" as AO
-participant "Event Service" as ES
+actor "Оператор" as User
+participant "orchestrator" as AO
+participant "event-service" as ES
 database "Cassandra" as CS
 
-User -> AO : GET /api/v1/events (JWT)
-AO -> ES : GET /api/v1/events?device_id=...&from_timestamp=...&page=...
-ES -> CS : SELECT ... WHERE device_id=... AND timestamp BETWEEN ...
-CS --> ES : rows
-ES --> AO : EventPage
+User -> AO : GET /api/v1/events?device_id&from_timestamp&to_timestamp&type&page_token (JWT)
+AO -> ES : GET /api/v1/events?... (JWT пользователя)
+ES -> CS : SELECT FROM device_events WHERE device_id=? [AND timestamp >=/<=] [AND type=? ALLOW FILTERING]\npaging state из page_token
+CS --> ES : страница + paging state
+opt первая страница (без page_token)
+  ES -> CS : SELECT COUNT(*) с теми же фильтрами
+end
+ES --> AO : EventPage {events, next_page_token, total*}
 AO --> User : 200 EventPage
-
 @enduml

@@ -1,59 +1,59 @@
 @startuml
-actor ExternalService
+title device-service: чтение, CRUD и шаг саги
+
+actor "Клиент" as Client
+participant "SecurityConfig" as SS #lightblue
 participant "Keycloak" as KC
 participant "DeviceController" as DC #lightblue
-participant "SpringSecurity" as SS  #lightblue
-participant "DeviceCacheService" as DCS  #lightblue
-participant "DeviceCacheDataService" as DCDS #lightblue
+participant "SagaService" as SG #lightblue
+participant "DeviceCacheServiceImpl" as DCS #lightblue
 participant "Redis" as R
-participant "DeviceDbService" as DDBS #lightblue
-participant "Postgres" as DB
+participant "DeviceDataServiceImpl" as DDS #lightblue
+participant "Postgres (ShardingSphere)" as DB
 
-ExternalService --> SS : REST запрос
-SS --> KC : Проверка JWT
-KC --> SS : Ответ о JWT
-SS -> DC : фильтрация вызова
-DC -> DCS : java-вызов
-opt GET
-    DCS -> DCDS : обращение в cache
-    DCDS -> R : чтение из cache
-    R -> DCDS : ответ
-    alt Если существует в кеше
-        DCDS -> DCS : device
-    else В кеше отсутствует
-    DCS -> DDBS : обращение в database
-    DDBS -> DB : запись в database
-    DB -> DDBS : database response
-    DDBS -> DCS : database response
-    DCS -> DCDS : обращение в cache
-    DCDS -> R : сохранение в cache
-    end
-end
-opt POST
-    DCS -> DCDS : обращение в cache
-    DCDS -> R : write в cache
-    DCDS -> DDBS : write DB
-    DCS -> DDBS : обращение в database
-    DDBS -> DB : сохранение в database
-    DB -> DDBS : database response
-    DDBS -> DCS : device
-end
-opt PUT
-    DCS -> DCDS : обращение в cache
-    DCDS -> R : write в cache
-    DCS -> DDBS : обращение в database
-    DDBS -> DB : write database
-    DB -> DDBS : database response
-    DDBS -> DCS : device
-end
-DCS -> DC : подготовка ответа
-DC -> ExternalService : ответ
-opt DELETE
-    DCS -> DCDS : обращение в cache
-    DCDS -> R : delete cache
-    DCS -> DDBS : обращение в database
-    DDBS -> DB : delete database
+Client -> SS : REST + JWT
+SS -> KC : JWKS (кэшируется)
+SS -> DC : запрос
+
+group GET /devices/{id}
+  DC -> DCS : getDevice
+  DCS -> R : GET {id}
+  alt есть в кэше и статус не UPDATING
+    R --> DCS : device
+  else промах или UPDATING
+    DCS -> DDS : getDevice
+    DDS -> DB : SELECT (реплика)
+    DB --> DDS : row
+    DCS -> R : SET {id} (TTL)
+  end
 end
 
+group POST / PUT /devices
+  DC -> DCS : create / update
+  DCS -> DDS : запись
+  DDS -> DB : INSERT / UPDATE (primary)
+  DCS -> R : SET {id}
+end
 
+group DELETE /devices/{id}
+  DC -> DCS : delete
+  DCS -> DDS : DELETE (primary)
+  DCS -> R : DEL {id}
+end
+
+group PATCH /devices/{id}/version (шаг A саги)
+  DC -> SG : updateVersion(targetVersion, etag)
+  SG -> DCS : getDevice
+  SG -> SG : etag совпадает? статус не UPDATING? иначе 409
+  SG -> DCS : updateVersion
+  DCS -> DDS : compare-and-set
+  DDS -> DB : UPDATE ... SET status=UPDATING, etag=etag+1\nWHERE device_id=? AND etag=? AND status<>UPDATING
+  alt 0 строк
+    DDS --> DC : 409 (параллельное изменение) / 404
+  else 1 строка
+    DCS -> R : SET {id}
+  end
+end
+
+DC --> Client : ответ
 @enduml
