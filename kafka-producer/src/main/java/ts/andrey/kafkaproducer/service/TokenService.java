@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
@@ -56,6 +57,12 @@ public class TokenService {
             );
 
             return ResponseEntity.status(response.getStatusCode()).body(response.getBody());
+        } catch (HttpStatusCodeException e) {
+            // ответ Keycloak (например 401 при неверном пароле) отдаётся клиенту с тем же статусом
+            log.warn("Keycloak вернул {}", e.getStatusCode());
+            final var map = new HashMap<String, String>();
+            map.put("error", e.getStatusText());
+            return ResponseEntity.status(e.getStatusCode()).body(map);
         } catch (Exception e) {
             log.error(e.getMessage(), e);
             final var map = new HashMap<String, String>();
