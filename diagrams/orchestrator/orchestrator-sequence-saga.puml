@@ -36,7 +36,7 @@ end note
 DS --> AO : 200 {prevVersion, targetVersion}
 
 == Шаг B: команда роутеру ==
-AO -> RM : gRPC SendCommand(router_serial=id, UPDATE_VERSION, payload)
+AO -> RM : gRPC SendCommand(router_serial=id, UPDATE_VERSION,\n payload={targetVersion, prevVersion, rollbackEtag=etag+1})
 alt успех
   RM --> AO : {created=1, command_id}
   AO -> R : SET ответ (TTL), DEL lock
@@ -61,9 +61,21 @@ K -> EC : events
 EC -> K : TECH-устройство в device
 K -> DC : device
 DC -> DC : upsert, status=READY
+== Команда протухла: откат ==
 note over RM
-  Не забранная за 24h (PENDING) или
-  не подтверждённая за 5m (SENT) команда → ERROR.
-  Статус устройства при этом не меняется.
+  раз в CHECK_EXPIRED_INTERVAL: PENDING старше 24h
+  или SENT без ACK старше SENT_EXPIRED (5m)
 end note
+RM -> RM : SELECT ... FOR UPDATE SKIP LOCKED
+RM -> K : CommandExpired в command-expired\n(command_id, router_serial, payload)
+RM -> RM : status=ERROR (после успешной публикации)
+K -> AO : command-expired
+AO -> DS : POST /api/v1/devices/{id}/version/rollback\n{prevVersion, rollbackEtag, READY}\nтокен сервисного аккаунта
+alt откат применён
+  DS --> AO : 200 — устройство READY на prevVersion
+else 409
+  DS --> AO : устройство уже вышло из UPDATING — ничего не делаем
+else сбой транспорта
+  DS --> AO : ошибка → ретраи до 2 минут, затем ERROR в лог и метрика
+end
 @enduml

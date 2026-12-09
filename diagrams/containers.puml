@@ -16,11 +16,11 @@ System_Boundary(platform, "IoT-платформа") {
     ContainerDb(redisDev, "redis", "Redis", "Кэш устройств")
     ContainerDb(pgDevices, "postgres1/2 + реплики 1r/2r", "PostgreSQL", "t_device, 2 шарда по device_id, запись в primary, чтение с реплик")
 
-    Container(routerManager, "router-manager-service", "Go, gRPC", "Очередь команд роутерам: SendCommand, PollCommands, AckCommand; просрочка SENT/PENDING → ERROR")
+    Container(routerManager, "router-manager-service", "Go, gRPC", "Очередь команд роутерам: SendCommand, PollCommands, AckCommand; протухшие SENT/PENDING → command-expired и ERROR")
     ContainerDb(pgRm, "postgres_router_manager", "PostgreSQL", "routers, commands")
     ContainerDb(redisRm, "redis-rms", "Redis", "Кэш serial → router id")
 
-    ContainerQueue(kafka, "kafka + schema-registry", "Kafka, Avro", "events, device, events.DLT, device.DLT")
+    ContainerQueue(kafka, "kafka + schema-registry", "Kafka, Avro", "events, device, command-expired, events.DLT, device.DLT")
 
     Container(eventCollector, "event-collector", "Spring Boot, Reactor", "events → Cassandra; новые устройства и TECH-сигналы → топик device")
     Container(deviceCollector, "device-collector", "Spring Boot + ShardingSphere-JDBC", "device → upsert в t_device; TECH закрывает сагу (status=READY)")
@@ -34,10 +34,10 @@ System_Boundary(platform, "IoT-платформа") {
 }
 
 Rel(operator, orchestrator, "REST + JWT", "HTTP :8879")
-Rel(orchestrator, keycloak, "JWKS: проверка JWT", "HTTP")
+Rel(orchestrator, keycloak, "JWKS: проверка JWT; токен сервисного аккаунта (client_credentials)", "HTTP")
 Rel(deviceService, keycloak, "JWKS: проверка JWT", "HTTP")
 Rel(orchestrator, redisOrch, "Идемпотентность", "RESP")
-Rel(orchestrator, deviceService, "CRUD, version, rollback (JWT пользователя)", "REST/Feign")
+Rel(orchestrator, deviceService, "CRUD, version, rollback (JWT пользователя; откат по протуханию — сервисный токен)", "REST/Feign")
 Rel(orchestrator, eventService, "События (JWT пользователя)", "REST/Feign")
 Rel(orchestrator, routerManager, "SendCommand, Poll, Ack", "gRPC, дедлайн 5s")
 
@@ -56,6 +56,8 @@ Rel(kafka, eventCollector, "events")
 Rel(eventCollector, cassandra, "События, ключи, известные deviceId", "CQL")
 Rel(eventCollector, kafka, "device, events.DLT")
 Rel(kafka, deviceCollector, "device")
+Rel(routerManager, kafka, "command-expired", "Kafka, Avro")
+Rel(kafka, orchestrator, "command-expired → откат саги")
 Rel(deviceCollector, pgDevices, "Upsert", "JDBC")
 Rel(deviceCollector, kafka, "device.DLT")
 Rel(eventService, cassandra, "Чтение", "CQL")

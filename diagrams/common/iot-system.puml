@@ -16,7 +16,7 @@ Container_Boundary(platform, "IoT Platform") {
     Container(failed, "Failed Events Processor", "Spring Boot", "DLT → MinIO")
     Container(minio, "MinIO", "S3", "Архив ошибок") #gray
     Container(kafkaproducer, "Kafka Producer", "Spring Boot", "Системный сервис для тестирования") #333355
-    Container(kafka, "Kafka", "Avro", "events, device, *.DLT") #gray
+    Container(kafka, "Kafka", "Avro", "events, device, command-expired, *.DLT") #gray
     Container(keycloak, "keycloak", "keycloak", "Авторизация") #gray
     Container(orchestrator, "Orchestrator", "Spring Boot + Redis", "Оркестрация, сага обновления версии")
 }
@@ -24,13 +24,15 @@ Container_Boundary(platform, "IoT Platform") {
 Rel("orchestrator", "devser", "CRUD device, version/rollback")
 Rel("orchestrator", "eventservice", "события")
 Rel("orchestrator", "routermanager", "создание команд (gRPC)")
-Rel("orchestrator", "keycloak", "проверка JWT")
+Rel("orchestrator", "keycloak", "проверка JWT, сервисный токен")
 Rel("devser", "keycloak", "проверка JWT")
 Rel("kafkaproducer", "kafka", "event")
 Rel("kafkaproducer", "keycloak", "выдача JWT")
 
 Rel("router", "routermanager", "POLL / ACK (gRPC)")
 Rel("routermanager", "routermanagerdb", "команды и статус")
+Rel("routermanager", "kafka", "command-expired")
+Rel("kafka", "orchestrator", "command-expired → откат")
 Rel("router", "kafka", "event STATUS / TECH")
 
 Rel("kafka", "eventcollector", "event")

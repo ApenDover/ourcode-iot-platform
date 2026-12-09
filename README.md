@@ -65,16 +65,30 @@ postman коллекция тут: [postman](infrastructure/postman)
 - **Сага обновления версии** (orchestrator): шаг A — device-service атомарно (compare-and-set по `etag` и статусу)
   переводит устройство в `UPDATING`; шаг B — команда `UPDATE_VERSION` в router-manager-service. Если шаг B упал,
   выполняется откат; если упал и откат — ответ `502` с `compensated=false`, устройство остаётся `UPDATING`
-  до ручного `rollback`.
+  до ручного `rollback`. Если шаг B прошёл, но роутер так и не выполнил команду, откат делается по протуханию
+  команды (ниже).
 - **Завершение саги асинхронное**: роутер забирает команду, шлёт TECH-событие (`device.update=true`), event-collector
   пересылает его в топик `device`, device-collector ставит `status=READY`. Обычные события статус не меняют.
 - **Идемпотентность** `POST /api/v1/devices/{id}/version`: ключ действует в пределах устройства; параллельный запрос с
   тем же ключом получает `409`, повторный после завершения — сохранённый ответ (TTL 5 минут). При недоступном Redis
   запрос выполняется без идемпотентности, от двойного запуска защищает etag.
-- **Просрочка команд**: `SENT` без подтверждения дольше `APP_ROUTER_MANAGER_SENT_EXPIRED` и `PENDING` дольше
-  `APP_ROUTER_MANAGER_PENDING_EXPIRED` переводятся в `ERROR`. Статус устройства в device-service при этом не меняется —
-  нужен ручной откат.
+- **Просрочка команд и откат**: `SENT` без подтверждения дольше `APP_ROUTER_MANAGER_SENT_EXPIRED` и `PENDING` дольше
+  `APP_ROUTER_MANAGER_PENDING_EXPIRED` router-manager-service публикует в топик `command-expired` (Avro
+  `CommandExpired`) и только после успешной публикации переводит в `ERROR` (at-least-once; несколько реплик не
+  публикуют одно и то же — `FOR UPDATE SKIP LOCKED`). orchestrator по событию `UPDATE_VERSION` откатывает
+  устройство на `prevVersion` из payload команды (`targetVersion`, `prevVersion`, `rollbackEtag`) под сервисным
+  аккаунтом (client_credentials). `409` от device-service — устройство уже вышло из `UPDATING` (роутер успел
+  отчитаться или откат уже был), повтор не нужен; сбой транспорта — ретраи до 2 минут, затем ошибка в лог и метрика
+  `orchestrator_expired_command_compensation_failed`. Если роутер отчитался об обновлении уже после отката, устройство
+  останется `READY` на прежней версии.
 - **event-service без аутентификации**: сервис не проверяет JWT и опубликован на порту `8881`.
+- **Consumer group**: у каждого сервиса своя группа — `spring.application.name`.
+- **Трейсинг**: W3C `traceparent` сквозной: роутер (цикл опроса, команда) → gRPC → router-manager-service; роутер →
+  Kafka `events` → event-collector → Kafka `device` → device-collector; orchestrator → Feign/gRPC (клиентские span
+  через Micrometer Observation); router-manager-service → Kafka `command-expired` → orchestrator. Batch-слушатели
+  создают span `<topic> process` со ссылками (span links) на трейсы сообщений пачки; если вся пачка из одного трейса —
+  он родитель. По умолчанию семплируется 100% (`*_MANAGEMENT_TRACING_SAMPLING_PROBABILITY`, для Go —
+  `OTEL_TRACES_SAMPLER`/`OTEL_TRACES_SAMPLER_ARG`) — для нагрузочных прогонов снизьте.
 - **DLT**: необработанные сообщения уходят в `events.DLT` / `device.DLT` и архивируются в MinIO
   (`{дата}_{device|event}_{источник}_{topic}-{partition}-{offset}.json`, trace id — в метаданных объекта).
 

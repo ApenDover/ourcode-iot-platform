@@ -6,6 +6,7 @@ participant "router-manager-service" as RM #lightblue
 database "Redis" as R
 database "Postgres" as DB
 participant "Router" as Router
+queue "Kafka" as K
 
 O -> RM : gRPC SendCommand(router_serial, command_type, payload)
 RM -> R : GET router:{serial}
@@ -29,6 +30,16 @@ alt событие отправлено
   RM --> Router : ACKED
 else Kafka недоступна
   Router -> Router : не подтверждает
-  note over RM : через APP_ROUTER_MANAGER_SENT_EXPIRED (5m) SENT → ERROR
+  note over RM : через APP_ROUTER_MANAGER_SENT_EXPIRED (5m) команда протухнет
+end
+
+== Протухание (каждые APP_ROUTER_MANAGER_CHECK_EXPIRED_INTERVAL) ==
+RM -> DB : BEGIN; SELECT SENT старше SENT_EXPIRED и PENDING старше PENDING_EXPIRED\nLIMIT 500 FOR UPDATE SKIP LOCKED
+RM -> K : CommandExpired (ключ — router_serial, traceparent в заголовках)
+alt Kafka приняла
+  RM -> DB : UPDATE commands SET ERROR WHERE id = ANY(...); COMMIT
+  K -> O : command-expired → откат устройства
+else Kafka недоступна
+  RM -> DB : ROLLBACK — команды останутся протухшими до следующей проверки
 end
 @enduml
