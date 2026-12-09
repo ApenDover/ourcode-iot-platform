@@ -7,6 +7,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.web.client.ResponseErrorHandler;
 import org.springframework.web.client.RestTemplate;
 
@@ -37,6 +38,11 @@ public class TestConfig {
         });
 
         return restTemplate;
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder() {
+        return TestJwt.decoder();
     }
 
 }

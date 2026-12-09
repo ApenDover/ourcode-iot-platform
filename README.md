@@ -81,7 +81,8 @@ postman коллекция тут: [postman](infrastructure/postman)
   отчитаться или откат уже был), повтор не нужен; сбой транспорта — ретраи до 2 минут, затем ошибка в лог и метрика
   `orchestrator_expired_command_compensation_failed`. Если роутер отчитался об обновлении уже после отката, устройство
   останется `READY` на прежней версии.
-- **event-service без аутентификации**: сервис не проверяет JWT и опубликован на порту `8881`.
+- **event-service** проверяет JWT, как device-service: события читаются с ролью `deviceapp.user` или
+  `deviceapp.admin`, orchestrator пробрасывает токен пользователя; `/actuator/health` и метрики открыты.
 - **Consumer group**: у каждого сервиса своя группа — `spring.application.name`.
 - **Трейсинг**: W3C `traceparent` сквозной: роутер (цикл опроса, команда) → gRPC → router-manager-service; роутер →
   Kafka `events` → event-collector → Kafka `device` → device-collector; orchestrator → Feign/gRPC (клиентские span
@@ -302,6 +303,7 @@ API: [orchestrator-api.yml](orchestrator/src/main/resources/openapi/orchestrator
 
 ### Процесс
 
+- Проверяет JWT (Keycloak, роль `deviceapp.user` / `deviceapp.admin`);
 - Подключается к cassandra;
 - Получает события по заданным в запросе критериям
 

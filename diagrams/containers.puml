@@ -36,6 +36,7 @@ System_Boundary(platform, "IoT-платформа") {
 Rel(operator, orchestrator, "REST + JWT", "HTTP :8879")
 Rel(orchestrator, keycloak, "JWKS: проверка JWT; токен сервисного аккаунта (client_credentials)", "HTTP")
 Rel(deviceService, keycloak, "JWKS: проверка JWT", "HTTP")
+Rel(eventService, keycloak, "JWKS: проверка JWT", "HTTP")
 Rel(orchestrator, redisOrch, "Идемпотентность", "RESP")
 Rel(orchestrator, deviceService, "CRUD, version, rollback (JWT пользователя; откат по протуханию — сервисный токен)", "REST/Feign")
 Rel(orchestrator, eventService, "События (JWT пользователя)", "REST/Feign")

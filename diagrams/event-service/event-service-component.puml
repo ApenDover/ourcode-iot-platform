@@ -4,6 +4,7 @@
 title C3. event-service
 
 Container_Boundary(app, "event-service") {
+    Component(security, "SecurityConfig", "Spring Security, resource server", "Проверка подписи JWT по JWKS Keycloak; роль deviceapp.user или deviceapp.admin")
     Component(controller, "EventController", "REST, OpenAPI EventsV1Api", "GET /api/v1/events/{eventId}, GET /api/v1/events")
     Component(service, "CassandraServiceImpl", "service", "Курсорная пагинация (paging state в page_token), total только на первой странице")
     Component(mapper, "EventMapper", "MapStruct", "Entity → DTO")
@@ -13,9 +14,12 @@ Container_Boundary(app, "event-service") {
 }
 
 System_Ext(orchestrator, "orchestrator")
+System_Ext(keycloak, "Keycloak", "JWKS")
 SystemDb_Ext(cassandra, "Cassandra", "device_events, device_events_key")
 
-Rel(orchestrator, controller, "REST")
+Rel(orchestrator, security, "REST + JWT пользователя")
+Rel(security, keycloak, "ключи подписи", "HTTP")
+Rel(security, controller, "")
 Rel(controller, service, "")
 Rel(service, data, "")
 Rel(service, mapper, "")

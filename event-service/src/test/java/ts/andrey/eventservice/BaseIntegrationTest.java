@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
@@ -17,9 +19,8 @@ import org.springframework.util.StreamUtils;
 import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
+import ts.andrey.eventservice.testconfig.TestJwt;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -27,25 +28,32 @@ import java.time.Duration;
 
 @Slf4j
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Testcontainers
 @ActiveProfiles("test")
 public abstract class BaseIntegrationTest {
 
     protected static final String LOCALHOST_HTTP = "http://localhost:";
+    protected static final String USER_ROLE = "ROLE_deviceapp.user";
 
-    @Autowired
-    public RestTemplate restTemplate;
-
-    @LocalServerPort
-    protected int localPort;
-
-    @Container
+    /**
+     * Общий на весь прогон: Spring кеширует контекст между тестовыми классами, перезапуск контейнера
+     * на каждый класс оставил бы закешированный контекст с портом остановленной Cassandra.
+     */
     protected static final GenericContainer<?> cassandra = new GenericContainer<>(
             DockerImageName.parse("cassandra:5.0"))
             .withStartupTimeout(Duration.ofMinutes(2))
             .withNetwork(Network.SHARED)
             .withNetworkAliases("cassandra")
             .withExposedPorts(9042);
+
+    static {
+        cassandra.start();
+    }
+
+    @Autowired
+    public RestTemplate restTemplate;
+
+    @LocalServerPort
+    protected int localPort;
 
 
     @DynamicPropertySource
@@ -58,7 +66,15 @@ public abstract class BaseIntegrationTest {
     }
 
     protected <T> ResponseEntity<T> sendGet(String path, Class<T> responseType) {
-        return restTemplate.exchange(getUrl(path), HttpMethod.GET, null, responseType);
+        return sendGet(path, responseType, TestJwt.token(USER_ROLE));
+    }
+
+    protected <T> ResponseEntity<T> sendGet(String path, Class<T> responseType, String jwtToken) {
+        final var headers = new HttpHeaders();
+        if (jwtToken != null) {
+            headers.setBearerAuth(jwtToken);
+        }
+        return restTemplate.exchange(getUrl(path), HttpMethod.GET, new HttpEntity<>(headers), responseType);
     }
 
     protected String getUrl(String path) {

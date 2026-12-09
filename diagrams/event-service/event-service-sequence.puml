@@ -2,14 +2,22 @@
 title event-service: событие по id и список по фильтру
 
 actor "orchestrator" as INVOKE
+participant "SecurityConfig" as SEC #lightblue
 participant "EventController" as CTL #lightblue
 participant "CassandraServiceImpl" as CS #lightblue
 participant "DeviceEventDataService" as DS #lightblue
 participant "CriteriaRepository" as CR #lightblue
 database "Cassandra" as DB
 
+INVOKE -> SEC : Authorization: Bearer JWT пользователя
+alt нет токена или подпись неверна
+  SEC --> INVOKE : 401
+else нет роли deviceapp.user / deviceapp.admin
+  SEC --> INVOKE : 403
+end
+
 group GET /api/v1/events/{eventId}?device_id=
-  INVOKE -> CTL : request
+  SEC -> CTL : request
   CTL -> CS : getEvent
   CS -> DS : getEvent
   DS -> CR : getEventByDeviceIdAndEventId
@@ -22,7 +30,7 @@ group GET /api/v1/events/{eventId}?device_id=
 end
 
 group GET /api/v1/events?device_id&...&type&page_token
-  INVOKE -> CTL : request
+  SEC -> CTL : request
   CTL -> CS : getEventByFilter
   CS -> CR : slice(фильтры, paging state)
   CR -> DB : SELECT ... [type=? ALLOW FILTERING] LIMIT page-size

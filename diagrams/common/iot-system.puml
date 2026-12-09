@@ -26,6 +26,7 @@ Rel("orchestrator", "eventservice", "события")
 Rel("orchestrator", "routermanager", "создание команд (gRPC)")
 Rel("orchestrator", "keycloak", "проверка JWT, сервисный токен")
 Rel("devser", "keycloak", "проверка JWT")
+Rel("eventservice", "keycloak", "проверка JWT")
 Rel("kafkaproducer", "kafka", "event")
 Rel("kafkaproducer", "keycloak", "выдача JWT")
 

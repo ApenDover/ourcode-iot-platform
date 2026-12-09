@@ -228,6 +228,8 @@ services:
     depends_on:
       cassandra:
         condition: service_healthy
+      keycloak:
+        condition: service_started
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O - http://localhost:8881/actuator/health | grep -q '\"status\":\"UP\"' || exit 1" ]
       interval: 3s

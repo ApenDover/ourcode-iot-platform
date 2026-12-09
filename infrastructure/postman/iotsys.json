@@ -927,6 +927,16 @@
                   "value": "{{page_token}}"
                 }
               ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
             }
           },
           "response": [
@@ -1007,6 +1017,16 @@
                 {
                   "key": "device_id",
                   "value": "01K6GJ564FPTXDWX8R1F91VZK0"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
                 }
               ]
             }
