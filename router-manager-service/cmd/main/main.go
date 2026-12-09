@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"router-manager-service/cmd/app"
 	"router-manager-service/config"
+	"router-manager-service/internal/adapters/eventbus"
 	"router-manager-service/internal/conf/logutil"
 	"router-manager-service/internal/conf/util"
 	"router-manager-service/internal/database"
@@ -89,9 +90,24 @@ func initializeDependencies(ctx context.Context, cfg *config.Config, log *slog.L
 		}
 	})
 
+	events, err := eventbus.NewProducer(eventbus.Config{
+		BootstrapServers:  cfg.KafkaBootstrapServers,
+		SchemaRegistryURL: cfg.SchemaRegistryURL,
+		Topic:             cfg.CommandExpiredTopic,
+	})
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("ошибка создания Kafka producer: %w", err)
+	}
+	cleanupFuncs = append(cleanupFuncs, func() {
+		if err := events.Close(); err != nil {
+			log.Error("не получилось закрыть Kafka producer", slog.String("error", err.Error()))
+		}
+	})
+
 	deps := &app.Dependencies{
 		DBPool:      dbPool,
 		RedisClient: redisClient,
+		Events:      events,
 		Config:      cfg,
 	}
 

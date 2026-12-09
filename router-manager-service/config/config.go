@@ -32,6 +32,9 @@ type Config struct {
 	DbConnectionTimeout    string
 	MetricsPort            string
 	GRPCPort               string
+	KafkaBootstrapServers  string
+	SchemaRegistryURL      string
+	CommandExpiredTopic    string
 }
 
 func LoadConfig() *Config {
@@ -51,14 +54,17 @@ func LoadConfig() *Config {
 		RedisPassword:          getEnvOrDefault("APP_ROUTER_MANAGER_REDIS_PASSWORD", "redis_pass"),
 		DbMaxConns:             getEnvOrDefault("APP_ROUTER_MANAGER_MAXCONNS", "50"),
 		DbMinConns:             getEnvOrDefault("APP_ROUTER_MANAGER_MINCONNS", "10"),
-		DbMaxConnsLifeTime:     getTimeOrDefault("APP_ROUTER_MANAGER_MAXCONN_LIFETIME", "10s"),
-		DbMaxConnsIdleTime:     getTimeOrDefault("APP_ROUTER_MANAGER_MAXCONN_IDLETIME", "5s"),
-		DbHealthCheckPeriod:    getTimeOrDefault("APP_ROUTER_MANAGER_HEALTHCHECK_PERIOD", "1s"),
+		DbMaxConnsLifeTime:     getTimeOrDefault("APP_ROUTER_MANAGER_MAXCONN_LIFETIME", "30m"),
+		DbMaxConnsIdleTime:     getTimeOrDefault("APP_ROUTER_MANAGER_MAXCONN_IDLETIME", "5m"),
+		DbHealthCheckPeriod:    getTimeOrDefault("APP_ROUTER_MANAGER_HEALTHCHECK_PERIOD", "30s"),
 		DbStatementTimeout:     getEnvOrDefault("APP_ROUTER_MANAGER_STATEMENT_TIMEOUT", "30000"),
 		DbIdleTransSessTimeout: getEnvOrDefault("APP_ROUTER_MANAGER_IDLE_IN_TRANSACTION_SESSION_TIMEOUT", "10000"),
 		DbConnectionTimeout:    getEnvOrDefault("APP_ROUTER_MANAGER_CONNECTION_TIMEOUT", "5"),
 		MetricsPort:            getEnvOrDefault("APP_ROUTER_MANAGER_METRICS_PORT", "9091"),
 		GRPCPort:               getEnvOrDefault("APP_ROUTER_MANAGER_GRPC_PORT", "9092"),
+		KafkaBootstrapServers:  getEnvOrDefault("SPRING_KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
+		SchemaRegistryURL:      getEnvOrDefault("SPRING_KAFKA_PRODUCER_PROPERTIES_SCHEMA_REGISTRY_URL", "http://localhost:8081"),
+		CommandExpiredTopic:    getEnvOrDefault("SPRING_KAFKA_TEMPLATE_COMMAND_EXPIRED_TOPIC", "command-expired"),
 	}
 }
 

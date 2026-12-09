@@ -19,13 +19,16 @@ type ManagerService struct {
 	dataPort         ports.DataPort
 	routerRepository ports.RouterPort
 	redisRouters     ports.CachePort
+	events           ports.CommandEventPort
 }
 
-func NewManagerService(dataPort ports.DataPort, routerPort ports.RouterPort, cachePort ports.CachePort) *ManagerService {
+func NewManagerService(dataPort ports.DataPort, routerPort ports.RouterPort, cachePort ports.CachePort,
+	events ports.CommandEventPort) *ManagerService {
 	return &ManagerService{
 		dataPort:         dataPort,
 		routerRepository: routerPort,
 		redisRouters:     cachePort,
+		events:           events,
 	}
 }
 
@@ -151,8 +154,28 @@ func (m *ManagerService) AckCommand(ctx context.Context, serial string, commandI
 	return nil
 }
 
-func (m *ManagerService) MarkExpiredAsError(ctx context.Context, sentTimeout, pendingTimeout time.Duration) error {
-	return m.dataPort.MarkExpiredAsError(ctx, sentTimeout, pendingTimeout)
+// ExpireBatchSize — сколько протухших команд обрабатывается в одной транзакции.
+const ExpireBatchSize = 500
+
+// ExpireCommands переводит протухшие команды в ERROR и публикует о них событие, по которому
+// инициатор откатывает свои изменения. Работает пачками, пока протухшие не кончатся или не истечёт ctx.
+func (m *ManagerService) ExpireCommands(ctx context.Context, sentTimeout, pendingTimeout time.Duration) (int, error) {
+	timer := prometheus.NewTimer(metrics.MethodDuration.WithLabelValues("ExpireCommands"))
+	defer timer.ObserveDuration()
+
+	total := 0
+	for {
+		n, err := m.dataPort.ExpireCommands(ctx, sentTimeout, pendingTimeout, ExpireBatchSize, m.events.PublishExpired)
+		total += n
+		metrics.CommandsExpired.Add(float64(n))
+		if err != nil {
+			metrics.CommandErrors.WithLabelValues("ExpireCommands").Inc()
+			return total, err
+		}
+		if n < ExpireBatchSize {
+			return total, nil
+		}
+	}
 }
 
 // resolveRouter ищет роутер в Redis, затем в Postgres и только если его нет нигде — регистрирует.

@@ -41,6 +41,17 @@ func (c Command) String() string {
 	)
 }
 
+// ExpiredCommand — команда, которую роутер не забрал или не подтвердил вовремя.
+// Публикуется в Kafka, чтобы инициатор (сага в orchestrator) откатил свои изменения.
+type ExpiredCommand struct {
+	ID             uuid.UUID
+	RouterSerial   string
+	CommandType    string
+	Payload        map[string]any
+	PreviousStatus CommandStatus
+	ExpiredAt      time.Time
+}
+
 type CommandOut struct {
 	ID           uuid.UUID
 	SerialNumber string

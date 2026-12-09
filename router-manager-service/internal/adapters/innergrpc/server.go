@@ -9,6 +9,7 @@ import (
 	"router-manager-service/internal/conf/util"
 	"router-manager-service/internal/core/domain"
 	"router-manager-service/internal/core/service"
+	"router-manager-service/internal/ports"
 	genproto "router-manager-service/internal/ports/genproto"
 
 	"github.com/google/uuid"
@@ -25,11 +26,11 @@ type Server struct {
 	ManagerService *service.ManagerService
 }
 
-func NewServer(pool *pgxpool.Pool, redisClient *redis.Client) *Server {
+func NewServer(pool *pgxpool.Pool, redisClient *redis.Client, events ports.CommandEventPort) *Server {
 	pgc := db.NewPostgresCommonAdapter(pool)
 	pra := db.NewPostgresRouterAdapter(pool)
 	ca := cache.NewRedisClient(redisClient)
-	managerService := service.NewManagerService(pgc, pra, ca)
+	managerService := service.NewManagerService(pgc, pra, ca, events)
 
 	return &Server{
 		ManagerService: managerService,

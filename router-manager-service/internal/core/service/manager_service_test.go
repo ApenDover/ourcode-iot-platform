@@ -77,6 +77,9 @@ func (f *fakeRouters) Save(_ context.Context, r domain.Router) (*domain.Router, 
 
 type fakeData struct {
 	created []domain.Command
+	// expirable — сколько протухших команд «лежит в БД»; каждая пачка забирает до limit
+	expirable int
+	expired   int
 }
 
 func (f *fakeData) CreateCommands(_ context.Context, cmds []domain.Command) error {
@@ -85,15 +88,66 @@ func (f *fakeData) CreateCommands(_ context.Context, cmds []domain.Command) erro
 }
 func (f *fakeData) PollCommands(context.Context, string) ([]domain.Command, error) { return nil, nil }
 func (f *fakeData) AckCommand(context.Context, string, uuid.UUID) error            { return nil }
-func (f *fakeData) MarkExpiredAsError(context.Context, time.Duration, time.Duration) error {
+func (f *fakeData) ExpireCommands(ctx context.Context, _, _ time.Duration, limit int,
+	publish func(context.Context, []domain.ExpiredCommand) error) (int, error) {
+	n := min(limit, f.expirable)
+	if n == 0 {
+		return 0, nil
+	}
+	batch := make([]domain.ExpiredCommand, n)
+	for i := range batch {
+		batch[i] = domain.ExpiredCommand{ID: uuid.New(), RouterSerial: "SN", CommandType: "UPDATE_VERSION"}
+	}
+	if err := publish(ctx, batch); err != nil {
+		return 0, err // транзакция откатилась: команды остаются протухшими
+	}
+	f.expirable -= n
+	f.expired += n
+	return n, nil
+}
+
+type fakeEvents struct {
+	published []domain.ExpiredCommand
+	err       error
+}
+
+func (f *fakeEvents) PublishExpired(_ context.Context, cmds []domain.ExpiredCommand) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.published = append(f.published, cmds...)
 	return nil
+}
+
+func TestExpireCommandsPublishesAllBatches(t *testing.T) {
+	data := &fakeData{expirable: 2*ExpireBatchSize + 3}
+	events := &fakeEvents{}
+	svc := NewManagerService(data, &fakeRouters{}, &fakeCache{}, events)
+
+	n, err := svc.ExpireCommands(context.Background(), time.Minute, time.Hour)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2*ExpireBatchSize+3, n)
+	assert.Len(t, events.published, n, "о каждой протухшей команде должно уйти событие на откат")
+	assert.Zero(t, data.expirable)
+}
+
+func TestExpireCommandsKeepsCommandsWhenKafkaIsDown(t *testing.T) {
+	data := &fakeData{expirable: 3}
+	svc := NewManagerService(data, &fakeRouters{}, &fakeCache{}, &fakeEvents{err: errors.New("kafka down")})
+
+	n, err := svc.ExpireCommands(context.Background(), time.Minute, time.Hour)
+
+	require.Error(t, err)
+	assert.Zero(t, n)
+	assert.Equal(t, 3, data.expirable, "без публикации команды не должны уходить в ERROR — иначе откат потеряется")
 }
 
 func TestCreateCommandUsesExistingRouterOnCacheMiss(t *testing.T) {
 	existing := domain.Router{ID: uuid.New(), SerialNumber: "SN-1"}
 	routers := &fakeRouters{bySerial: map[string]domain.Router{"SN-1": existing}}
 	data := &fakeData{}
-	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}})
+	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}}, &fakeEvents{})
 
 	out, err := svc.CreateCommand(context.Background(), "SN-1", "UPDATE_VERSION", map[string]any{"v": "1"})
 
@@ -108,7 +162,7 @@ func TestCreateCommandWorksWhenRedisIsDown(t *testing.T) {
 	existing := domain.Router{ID: uuid.New(), SerialNumber: "SN-2"}
 	routers := &fakeRouters{bySerial: map[string]domain.Router{"SN-2": existing}}
 	data := &fakeData{}
-	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}, err: errors.New("redis down")})
+	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}, err: errors.New("redis down")}, &fakeEvents{})
 
 	_, err := svc.CreateCommand(context.Background(), "SN-2", "UPDATE_VERSION", nil)
 
@@ -119,7 +173,7 @@ func TestCreateCommandWorksWhenRedisIsDown(t *testing.T) {
 func TestCreateCommandRegistersNewRouter(t *testing.T) {
 	routers := &fakeRouters{bySerial: map[string]domain.Router{}}
 	data := &fakeData{}
-	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}})
+	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}}, &fakeEvents{})
 
 	_, err := svc.CreateCommand(context.Background(), "SN-NEW", "REBOOT", nil)
 
@@ -131,7 +185,7 @@ func TestCreateCommandRegistersNewRouter(t *testing.T) {
 func TestCreateCommandReturnsErrorInsteadOfPanicWhenSaveFails(t *testing.T) {
 	routers := &fakeRouters{bySerial: map[string]domain.Router{}, saveErr: errors.New("db down")}
 	data := &fakeData{}
-	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}})
+	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}}, &fakeEvents{})
 
 	_, err := svc.CreateCommand(context.Background(), "SN-X", "REBOOT", nil)
 
@@ -145,7 +199,7 @@ func TestCreateCommandForAllSetsCreatedAtAndInsertsOnce(t *testing.T) {
 		"B": {ID: uuid.New(), SerialNumber: "B"},
 	}}
 	data := &fakeData{}
-	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}})
+	svc := NewManagerService(data, routers, &fakeCache{routers: map[string]domain.Router{}}, &fakeEvents{})
 
 	out, err := svc.CreateCommandForAll(context.Background(), "REBOOT", nil)
 
