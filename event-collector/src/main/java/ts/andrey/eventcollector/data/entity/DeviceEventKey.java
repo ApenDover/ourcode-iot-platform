@@ -8,6 +8,7 @@ import org.springframework.data.cassandra.core.cql.PrimaryKeyType;
 import org.springframework.data.cassandra.core.mapping.PrimaryKeyClass;
 import org.springframework.data.cassandra.core.mapping.PrimaryKeyColumn;
 
+import java.time.LocalDate;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -17,15 +18,18 @@ import java.util.UUID;
 @PrimaryKeyClass
 public class DeviceEventKey {
 
-    @PrimaryKeyColumn(
-            name = "device_id",
-            type = PrimaryKeyType.PARTITIONED,
-            ordering = Ordering.DESCENDING
-    )
+    @PrimaryKeyColumn(name = "device_id", ordinal = 0, type = PrimaryKeyType.PARTITIONED)
     private String deviceId;
+
+    /**
+     * Сутки события (UTC, {@code EventDay.of(timestamp)}): партиция ограничена днём одного устройства.
+     */
+    @PrimaryKeyColumn(name = "day", ordinal = 1, type = PrimaryKeyType.PARTITIONED)
+    private LocalDate day;
 
     @PrimaryKeyColumn(
             name = "timestamp",
+            ordinal = 2,
             type = PrimaryKeyType.CLUSTERED,
             ordering = Ordering.DESCENDING
     )
@@ -33,6 +37,7 @@ public class DeviceEventKey {
 
     @PrimaryKeyColumn(
             name = "event_id",
+            ordinal = 3,
             type = PrimaryKeyType.CLUSTERED,
             ordering = Ordering.DESCENDING
     )
@@ -49,12 +54,13 @@ public class DeviceEventKey {
         DeviceEventKey that = (DeviceEventKey) object;
         return Objects.equals(timestamp, that.timestamp)
                 && Objects.equals(deviceId, that.deviceId)
+                && Objects.equals(day, that.day)
                 && Objects.equals(eventId, that.eventId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(deviceId, timestamp, eventId);
+        return Objects.hash(deviceId, day, timestamp, eventId);
     }
 
 }

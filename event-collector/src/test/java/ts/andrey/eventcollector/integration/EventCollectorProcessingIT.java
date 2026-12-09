@@ -8,6 +8,7 @@ import ts.andrey.eventcollector.BaseIntegrationTest;
 import ts.andrey.eventcollector.tdf.DummyTDF;
 import ts.andrey.eventcollector.testutils.KafkaConsumerUtil;
 import ts.andrey.eventcollector.testutils.KafkaProducerUtil;
+import ts.andrey.iotavro.EventDay;
 
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +41,7 @@ class EventCollectorProcessingIT extends BaseIntegrationTest {
                 .untilAsserted(() -> {
                     final var events = deviceEventRepository.findAll();
                     assertEquals(size, events.size());
+                    events.forEach(e -> assertEquals(EventDay.of(e.getKey().getTimestamp()), e.getKey().getDay()));
                 });
 
         //THEN CHECK PRODUCE DEVICE ID

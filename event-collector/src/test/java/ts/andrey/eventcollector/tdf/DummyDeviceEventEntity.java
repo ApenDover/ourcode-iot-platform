@@ -5,6 +5,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import ts.andrey.eventcollector.data.entity.DeviceEventEntity;
 import ts.andrey.eventcollector.data.entity.DeviceEventKey;
+import ts.andrey.iotavro.EventDay;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +39,7 @@ public class DummyDeviceEventEntity {
         deviceEventKey.setDeviceId("deviceIdKey");
         deviceEventKey.setEventId(UUID.fromString("892dd1da-6f3f-49bc-a60d-a2b282d6efd0"));
         deviceEventKey.setTimestamp(897L);
+        deviceEventKey.setDay(EventDay.of(897L));
         return deviceEventKey;
     }
 
@@ -46,6 +48,7 @@ public class DummyDeviceEventEntity {
         deviceEventKey.setDeviceId("deviceIdKey-" + i);
         deviceEventKey.setEventId(UUID.randomUUID());
         deviceEventKey.setTimestamp(431L);
+        deviceEventKey.setDay(EventDay.of(431L));
         return deviceEventKey;
     }
 

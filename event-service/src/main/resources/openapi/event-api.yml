@@ -20,11 +20,11 @@ paths:
         - in: query
           name: from_timestamp
           schema: { type: integer, format: int64 }
-          description: Начало интервала (Unix ms), включительно
+          description: Начало интервала (Unix ms), включительно. По умолчанию — начало суток (UTC) за max-range-days (31) суток до конца интервала. Интервал длиннее max-range-days суток — 400
         - in: query
           name: to_timestamp
           schema: { type: integer, format: int64 }
-          description: Конец интервала (Unix ms), включительно
+          description: Конец интервала (Unix ms), включительно. По умолчанию — текущий момент
         - in: query
           name: type
           schema: { type: string }
@@ -32,7 +32,7 @@ paths:
         - in: query
           name: page_token
           schema: { type: string }
-          description: Пейджинг-токен для следующей страницы (cursor pagination)
+          description: Пейджинг-токен для следующей страницы (cursor pagination) — передавать с теми же фильтрами; неверный токен — 400
       responses:
         '200':
           description: Список событий

@@ -16,7 +16,7 @@ Container_Boundary(app, "event-collector") {
 }
 
 System_Ext(kafka, "Kafka + Schema Registry", "events, device, events.DLT")
-SystemDb_Ext(cassandra, "Cassandra", "device_events, device_events_key, deviceIds")
+SystemDb_Ext(cassandra, "Cassandra", "device_events_by_day (партиция device_id + сутки), device_events_key, deviceIds")
 
 Rel(kafka, consumer, "events (Avro)")
 Rel(consumer, facade, "")

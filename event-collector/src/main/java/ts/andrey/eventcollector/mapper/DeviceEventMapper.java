@@ -9,10 +9,11 @@ import ts.andrey.eventcollector.data.entity.DeviceEventEntity;
 import ts.andrey.eventcollector.data.entity.DeviceEventKey;
 import ts.andrey.eventcollector.data.entity.EventKeyEntity;
 import ts.andrey.eventcollector.data.entity.EventKeyEntityKey;
+import ts.andrey.iotavro.EventDay;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", imports = EventDay.class)
 public interface DeviceEventMapper {
 
     @Mapping(target = "key", expression = "java(eventToEntityKey(deviceEvent))")
@@ -22,6 +23,7 @@ public interface DeviceEventMapper {
 
     @Mapping(target = "deviceId", source = "deviceEvent.device.deviceId")
     @Mapping(target = "timestamp", expression = "java(deviceEvent.getTimestamp().toEpochMilli())")
+    @Mapping(target = "day", expression = "java(EventDay.of(deviceEvent.getTimestamp().toEpochMilli()))")
     DeviceEventKey eventToEntityKey(DeviceEvent deviceEvent);
 
     DeviceEntity deviceToEntity(Device device);

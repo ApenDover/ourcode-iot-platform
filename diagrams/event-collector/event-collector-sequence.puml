@@ -26,7 +26,7 @@ DD -> DB : INSERT deviceIds
 
 == 2. События ==
 F -> ES : saveEvents
-ES -> DB : пачками: device_events_key, затем device_events
+ES -> DB : пачками: device_events_key, затем device_events_by_day\n(партиция device_id + сутки UTC события)
 alt ошибка пачки
   ES -> DB : поштучно с повторами (ключ + событие)
   ES -> OUT : events.DLT после исчерпания повторов

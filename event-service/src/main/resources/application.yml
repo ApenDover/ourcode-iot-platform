@@ -80,3 +80,5 @@ app:
   print-log: true
   events:
     page-size: 100
+    # события хранятся по суткам; запрос без from — последние max-range-days суток, длиннее — 400
+    max-range-days: ${EVENT_SERVICE_MAX_RANGE_DAYS:31}

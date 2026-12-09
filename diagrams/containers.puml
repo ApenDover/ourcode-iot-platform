@@ -25,7 +25,7 @@ System_Boundary(platform, "IoT-платформа") {
     Container(eventCollector, "event-collector", "Spring Boot, Reactor", "events → Cassandra; новые устройства и TECH-сигналы → топик device")
     Container(deviceCollector, "device-collector", "Spring Boot + ShardingSphere-JDBC", "device → upsert в t_device; TECH закрывает сагу (status=READY)")
     Container(eventService, "event-service", "Spring Boot", "Чтение событий: по id и по фильтру с курсорной пагинацией")
-    ContainerDb(cassandra, "cassandra", "Cassandra", "device_events, device_events_key, deviceIds")
+    ContainerDb(cassandra, "cassandra", "Cassandra", "device_events_by_day (партиция device_id + сутки), device_events_key, deviceIds")
 
     Container(fep, "failed-events-processor", "Spring Boot", "DLT → JSON-объекты в MinIO")
     ContainerDb(minio, "minio", "MinIO (S3)", "Архив необработанных сообщений")
