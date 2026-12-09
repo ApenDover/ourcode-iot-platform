@@ -1,30 +1,38 @@
 @startuml
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+!include <C4/C4_Component>
 
+title C3. router-manager-service
 
 Container_Boundary(app, "router-manager-service") {
-    Component(grpc_server, "GRPCServer", "gRPC сервер", "gRPC", "microservice")
-    Component(manager_service, "ManagerService", "Бизнес-логика", "class")
-    Component(command_service, "CommandService", "Сервис команд", "class")
-    Component(router_service, "RouterService", "Сервис роутеров", "class")
-    Component(command_repo, "CommandRepository", "Postgres репозиторий", "class")
-    Component(router_repo, "RouterRepository", "Postgres репозиторий", "class")
+    Component(grpc_server, "innergrpc.Server", "gRPC :9092", "SendCommand, PollCommands, AckCommand; logging + recovery interceptors")
+    Component(manager_service, "service.ManagerService", "Go", "Поиск/регистрация роутера, создание, выдача и подтверждение команд")
+    Component(checker, "runExpiredCommandsChecker", "goroutine", "Каждые 30s: SENT старше 5m и PENDING старше 24h (env) — пачками по 500")
+    Component(data_adapter, "db.PostgresDataAdapter", "DataPort, pgx", "commands: insert/COPY, poll (PENDING→SENT по created_at), ack")
+    Component(router_repo, "db.PostgresRouterRepository", "RouterPort, pgx", "routers: upsert с RETURNING, поиск по serial")
+    Component(cache, "cache.Adapter", "CachePort, go-redis", "router:{serial} → router")
+    Component(metrics, "metrics", "promhttp :9091", "Prometheus-метрики")
+    Component(eventbus, "eventbus.Producer", "CommandEventPort, kafka-go + Avro", "CommandExpired в command-expired, traceparent в заголовках")
 }
 
-System_Ext(router, "Роутер", "IoT устройство")
-System_Ext(admin_client, "Админ клиент", "Управление")
-System_Ext(postgres, "PostgreSQL", "База данных", "storage", "storage")
-System_Ext(prometheus, "Prometheus", "Метрики", "monitoring")
+System_Ext(orchestrator, "orchestrator", "SendCommand")
+System_Ext(router, "Роутер", "Poll / Ack")
+SystemDb_Ext(postgres, "postgres_router_manager", "routers, commands")
+SystemDb_Ext(redis, "redis-rms", "кэш роутеров")
+SystemQueue_Ext(kafka, "Kafka + schema-registry", "command-expired → orchestrator")
+System_Ext(prometheus, "Prometheus")
 
-Rel(router, grpc_server, "PollCommands()", "gRPC")
-Rel(router, grpc_server, "AckCommand()", "gRPC")
-Rel(admin_client, grpc_server, "SendCommand()", "gRPC")
-Rel(grpc_server, manager_service, "Вызов методов", "Go")
-Rel(manager_service, command_service, "create/get commands", "Go")
-Rel(manager_service, router_service, "create/get routers", "Go")
-Rel(command_service, command_repo, "CRUD операций", "Go")
-Rel(router_service, router_repo, "CRUD операций", "Go")
-Rel(command_repo, postgres, "SQL запросы", "SQL")
-Rel(router_repo, postgres, "SQL запросы", "SQL")
-Rel(grpc_server, prometheus, "Метрики", "HTTP")
+Rel(orchestrator, grpc_server, "SendCommand", "gRPC")
+Rel(router, grpc_server, "PollCommands, AckCommand", "gRPC")
+Rel(grpc_server, manager_service, "")
+Rel(checker, manager_service, "ExpireCommands")
+Rel(manager_service, cache, "GetRouter / SetRouter")
+Rel(manager_service, router_repo, "GetBySerial / Save / GetAllRouters")
+Rel(manager_service, data_adapter, "CreateCommands / PollCommands / AckCommand / ExpireCommands")
+Rel(data_adapter, eventbus, "publish до перевода в ERROR (в той же транзакции)")
+Rel(eventbus, kafka, "command-expired", "Kafka, Avro")
+Rel(cache, redis, "", "RESP")
+Rel(router_repo, postgres, "", "SQL")
+Rel(data_adapter, postgres, "", "SQL")
+Rel(prometheus, metrics, "scrape", "HTTP")
+
 @enduml

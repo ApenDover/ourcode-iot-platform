@@ -1,4 +1,5 @@
-FROM eclipse-temurin:24-jdk-alpine-3.22 AS builder
+# protoc-gen-grpc-java из Maven собран под glibc и в alpine (musl) не запускается
+FROM eclipse-temurin:24-jdk AS builder
 
 ARG NEXUS_URL
 ARG NEXUS_USER

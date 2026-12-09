@@ -186,9 +186,9 @@ public class LoggingReqResFilter extends OncePerRequestFilter {
      * Форматирует JSON для вывода в лог
      */
     private String formatJson(JsonNode node, boolean beautify) throws JsonProcessingException {
-        String jsonString = beautify ?
-                objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(node) :
-                objectMapper.writeValueAsString(node);
+        String jsonString = beautify
+                ? objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(node)
+                : objectMapper.writeValueAsString(node);
 
         if (jsonString.length() > MAX_TEXT_PREVIEW_CHARS) {
             return truncateText(jsonString);

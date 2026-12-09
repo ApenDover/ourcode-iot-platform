@@ -23,6 +23,8 @@ message SendCommandRequest {
 
 message SendCommandResponse {
   int32 created = 1;
+  // id созданной команды; пусто, если команда создана сразу для всех роутеров
+  string command_id = 2;
 }
 
 message PollCommandsRequest {

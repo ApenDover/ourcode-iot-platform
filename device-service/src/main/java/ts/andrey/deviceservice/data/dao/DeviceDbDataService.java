@@ -1,7 +1,6 @@
 package ts.andrey.deviceservice.data.dao;
 
 import io.micrometer.observation.annotation.Observed;
-import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,6 +9,7 @@ import ts.andrey.deviceservice.data.entity.DeviceEntity;
 import ts.andrey.deviceservice.data.repository.DeviceRepository;
 import ts.andrey.deviceservice.exception.DeviceServiceException;
 import ts.andrey.deviceservice.exception.ErrorExceptionMessages;
+import ts.andrey.dto.DeviceStatus;
 
 import java.util.List;
 
@@ -19,7 +19,6 @@ import java.util.List;
 public class DeviceDbDataService {
 
     private final DeviceRepository deviceRepository;
-    private final EntityManager entityManager;
 
     @Value("${spring.application.name}")
     private String appName;
@@ -41,6 +40,13 @@ public class DeviceDbDataService {
     public DeviceEntity getDeviceByDeviceId(String deviceId) {
         return deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new DeviceServiceException(ErrorExceptionMessages.DEVICE_NOT_FOUND, deviceId));
+    }
+
+    @Observed(name = "DeviceDbCompareAndSetVersion")
+    public int compareAndSetVersion(String deviceId, Long expectedEtag, String version,
+                                    DeviceStatus newStatus, DeviceStatus forbiddenStatus) {
+        return deviceRepository.compareAndSetVersion(deviceId, appName, expectedEtag, newStatus,
+                forbiddenStatus, version);
     }
 
     public List<DeviceEntity> getAllDevices() {

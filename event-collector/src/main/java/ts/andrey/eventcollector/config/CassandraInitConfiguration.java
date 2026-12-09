@@ -65,7 +65,7 @@ public class CassandraInitConfiguration {
                 .addContactPoints(cassandraPoints())
                 .withLocalDatacenter(localDatacenter)
                 .build()) {
-            session.execute(String.format(CQL_INIT, keyspace, replicationStrategy));
+            session.execute(String.format(CQL_INIT, keyspace, replicationStrategy.replace("\"", "")));
         }
     }
 

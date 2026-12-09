@@ -14,7 +14,7 @@ import java.util.Objects;
 @Setter
 @ToString
 @RequiredArgsConstructor
-@Table("device_events")
+@Table("device_events_by_day")
 public class DeviceEventEntity {
 
     @PrimaryKey

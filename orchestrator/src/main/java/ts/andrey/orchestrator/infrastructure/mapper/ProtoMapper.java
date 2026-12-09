@@ -51,6 +51,9 @@ public class ProtoMapper {
     public SendCommandResponse mapToSendCommandResponseDto(Roma.SendCommandResponse sendCommandResponse) {
         final var response = new SendCommandResponse();
         response.setCreated(sendCommandResponse.getCreated());
+        if (!sendCommandResponse.getCommandId().isEmpty()) {
+            response.setCommandId(sendCommandResponse.getCommandId());
+        }
         return response;
     }
 

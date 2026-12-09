@@ -14,6 +14,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class DeviceServiceImpl implements DeviceService {
+
     private final DeviceDataService deviceDataService;
     private final DeviceCollectorMetrics globalKafkaMetrics;
 

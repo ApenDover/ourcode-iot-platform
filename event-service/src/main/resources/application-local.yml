@@ -38,6 +38,12 @@ management:
 spring:
   application:
     name: event-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:7878/realms/iot-platform
+          audiences: device-service,orchestrator,account
 
   cassandra:
     contact-points: localhost

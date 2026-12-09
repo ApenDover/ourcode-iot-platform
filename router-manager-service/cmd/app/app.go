@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	otelcodes "go.opentelemetry.io/otel/codes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
@@ -19,6 +22,7 @@ import (
 	"router-manager-service/config"
 	"router-manager-service/internal/adapters/innergrpc"
 	"router-manager-service/internal/conf/util"
+	"router-manager-service/internal/ports"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -29,6 +33,7 @@ import (
 type Dependencies struct {
 	DBPool      *pgxpool.Pool
 	RedisClient *redis.Client
+	Events      ports.CommandEventPort
 	Config      *config.Config
 }
 
@@ -74,7 +79,7 @@ func (a *App) Start() error {
 }
 
 func (a *App) initGRPCServer() error {
-	a.managerService = innergrpc.NewServer(a.deps.DBPool, a.deps.RedisClient)
+	a.managerService = innergrpc.NewServer(a.deps.DBPool, a.deps.RedisClient, a.deps.Events)
 
 	port := a.deps.Config.GRPCPort
 
@@ -198,6 +203,7 @@ func (a *App) runExpiredCommandsChecker() {
 	log.Info("Запускаю scheduller проверки просроченных команд",
 		slog.String("period", period.String()),
 		slog.String("expired_time", expiredTime.String()),
+		slog.String("pending_expired_time", a.deps.Config.PendingExpired.String()),
 	)
 
 	ticker := time.NewTicker(period)
@@ -215,21 +221,31 @@ func (a *App) runExpiredCommandsChecker() {
 }
 
 func (a *App) checkExpiredCommands(period, expiredTime time.Duration, log *slog.Logger) {
-	ctx, cancel := context.WithTimeout(a.ctx, period/2)
+	ctx, span := otel.Tracer("router-manager-service").Start(a.ctx, "ExpireCommands")
+	defer span.End()
+	ctx, cancel := context.WithTimeout(ctx, period/2)
 	defer cancel()
 
 	startTime := time.Now()
-	err := a.managerService.ManagerService.MarkExpiredAsError(ctx, expiredTime)
+	expired, err := a.managerService.ManagerService.ExpireCommands(ctx, expiredTime, a.deps.Config.PendingExpired)
 	duration := time.Since(startTime)
+	span.SetAttributes(attribute.Int("commands.expired", expired))
 
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(otelcodes.Error, err.Error())
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			log.Debug("ошибка при проверке просроченных SENT записей", slog.String("reason", err.Error()))
+			log.Warn("проверка протухших команд не уложилась в интервал, продолжу на следующем тике",
+				slog.Int("expired", expired), slog.String("reason", err.Error()))
 		} else {
-			log.Error("ошибка при простаноке ERROR статуса просроченным командам", slog.String("error", err.Error()))
+			log.Error("ошибка при обработке протухших команд",
+				slog.Int("expired", expired), slog.String("error", err.Error()))
 		}
-	} else {
-		log.Debug("проверка просроченных SENT записей завершена ", slog.Duration("duration", duration))
+		return
+	}
+	if expired > 0 {
+		log.Info("протухшие команды переведены в ERROR и отправлены на откат",
+			slog.Int("expired", expired), slog.Duration("duration", duration))
 	}
 }
 

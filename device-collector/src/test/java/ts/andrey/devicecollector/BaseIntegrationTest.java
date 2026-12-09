@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -26,6 +27,9 @@ import ts.andrey.devicecollector.data.repository.DeviceRepository;
                 "spring.datasource.driver-class-name=org.apache.shardingsphere.driver.ShardingSphereDriver"
         }
 )
+// контекст каждого IT-класса закрывается после него: иначе его Kafka-listener из кэша
+// продолжает читать общий топик и забирает сообщения у следующего класса
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers
 @ActiveProfiles("test")
 public abstract class BaseIntegrationTest {
@@ -51,7 +55,7 @@ public abstract class BaseIntegrationTest {
     @Container
     protected static final KafkaContainer kafka = new KafkaContainer(
             DockerImageName.parse("apache/kafka-native:3.8.0"))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("kafka"))
+            .withNetworkAliases("kafka")
             .withNetwork(Network.SHARED)
             .withNetworkAliases("int")
             .withExposedPorts(9092, 9093)
@@ -65,7 +69,7 @@ public abstract class BaseIntegrationTest {
     @Container
     protected static final GenericContainer<?> schemaRegistry = new GenericContainer<>(
             DockerImageName.parse("confluentinc/cp-schema-registry:7.5.0"))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("schema-registry"))
+            .withNetworkAliases("schema-registry")
             .withNetwork(Network.SHARED)
             .withNetworkAliases("int")
             .withExposedPorts(8081)

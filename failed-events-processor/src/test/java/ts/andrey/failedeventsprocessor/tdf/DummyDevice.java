@@ -12,11 +12,11 @@ import java.util.List;
 public class DummyDevice {
 
     public Device getDefault() {
-        return new Device("deviceId", "deviceType", "meta", Instant.ofEpochMilli(300L));
+        return new Device("deviceId", "deviceType", "meta", false, Instant.ofEpochMilli(300L));
     }
 
     public Device getDefault(int i) {
-        return new Device("deviceId-" + i, "deviceType", "meta", Instant.ofEpochMilli(300L));
+        return new Device("deviceId-" + i, "deviceType", "meta", false, Instant.ofEpochMilli(300L));
     }
 
     public List<Device> getList(int size) {

@@ -23,11 +23,11 @@ class DeviceMapperTest {
         final var actual = deviceMapper.toUpdateVersionResponse(device, oldVersion);
 
         //THEN
-        assertEquals("deviceId",actual.getDeviceId());
-        assertEquals("1.1.1",actual.getPrevVersion());
-        assertEquals("0.0.1",actual.getTargetVersion());
-        assertEquals(DeviceStatus.READY,actual.getStatus());
-        assertEquals(1L,actual.getEtag());
+        assertEquals("deviceId", actual.getDeviceId());
+        assertEquals("1.1.1", actual.getPrevVersion());
+        assertEquals("0.0.1", actual.getTargetVersion());
+        assertEquals(DeviceStatus.READY, actual.getStatus());
+        assertEquals(1L, actual.getEtag());
     }
 
     @Test

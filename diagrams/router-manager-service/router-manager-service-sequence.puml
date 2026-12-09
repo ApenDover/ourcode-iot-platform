@@ -1,18 +1,45 @@
 @startuml
-actor "Admin" as Admin
-participant "Command Service (Go)" as CS #lightblue
-participant "Command Storage" as Storage #lightblue
+title router-manager-service: жизненный цикл команды
+
+participant "orchestrator" as O
+participant "router-manager-service" as RM #lightblue
+database "Redis" as R
+database "Postgres" as DB
 participant "Router" as Router
+queue "Kafka" as K
 
-Admin -> CS : gRPC /api/v1/send-command
-CS -> Storage : Сохранить команду (PENDING)
+O -> RM : gRPC SendCommand(router_serial, command_type, payload)
+RM -> R : GET router:{serial}
+alt нет в кэше или Redis недоступен
+  RM -> DB : SELECT routers WHERE serial_number=?
+  opt роутер не зарегистрирован
+    RM -> DB : INSERT routers ON CONFLICT (serial_number)\nDO UPDATE ... RETURNING id
+  end
+  RM -> R : SET router:{serial}
+end
+RM -> DB : INSERT commands (PENDING)
+RM --> O : {created=1, command_id}
 
-Router -> CS : gRPC /api/v1/commands/poll
-CS -> Storage : Получить команды для router_id
-CS -> Storage : Обновить статус команд (SENT, sent_at)
-CS -> Router : Отдать команды
+Router -> RM : gRPC PollCommands(router_serial)
+RM -> DB : UPDATE commands SET SENT, sent_at WHERE PENDING\nRETURNING ... ORDER BY created_at
+RM --> Router : команды по порядку создания
+Router -> Router : выполнить, отправить TECH в Kafka
+alt событие отправлено
+  Router -> RM : gRPC AckCommand(router_serial, command_id)
+  RM -> DB : UPDATE commands SET ACKED WHERE id=? AND status=SENT
+  RM --> Router : ACKED
+else Kafka недоступна
+  Router -> Router : не подтверждает
+  note over RM : через APP_ROUTER_MANAGER_SENT_EXPIRED (5m) команда протухнет
+end
 
-Router -> CS : gRPC /api/v1/commands/ack
-CS -> Storage : Обновить команду (ACKED, acked_at)
-CS -> Router : Подтверждение
+== Протухание (каждые APP_ROUTER_MANAGER_CHECK_EXPIRED_INTERVAL) ==
+RM -> DB : BEGIN; SELECT SENT старше SENT_EXPIRED и PENDING старше PENDING_EXPIRED\nLIMIT 500 FOR UPDATE SKIP LOCKED
+RM -> K : CommandExpired (ключ — router_serial, traceparent в заголовках)
+alt Kafka приняла
+  RM -> DB : UPDATE commands SET ERROR WHERE id = ANY(...); COMMIT
+  K -> O : command-expired → откат устройства
+else Kafka недоступна
+  RM -> DB : ROLLBACK — команды останутся протухшими до следующей проверки
+end
 @enduml

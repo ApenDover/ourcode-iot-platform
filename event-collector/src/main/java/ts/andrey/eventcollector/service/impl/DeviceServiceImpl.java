@@ -2,6 +2,7 @@ package ts.andrey.eventcollector.service.impl;
 
 import com.nashkod.avro.Device;
 import com.nashkod.avro.DeviceEvent;
+import com.nashkod.avro.EventType;
 import io.micrometer.observation.annotation.Observed;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -11,6 +12,8 @@ import ts.andrey.iotcommon.service.KafkaProducer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -31,12 +34,13 @@ public class DeviceServiceImpl implements DeviceService {
                 .toList();
 
         final var uniqueDevices = deduplicateService.getUniqueDevices(devices);
-        final var uniqueDeviceIds = uniqueDevices.stream()
+        final Set<String> uniqueDeviceIds = uniqueDevices.stream()
                 .map(Device::getDeviceId)
-                .toList();
+                .collect(Collectors.toSet());
 
+        // TECH — сигнал завершения саги от роутера, отправляется даже для уже известного устройства
         final var techDevices = deviceEvents.stream()
-                .filter(event -> com.nashkod.avro.EventType.TECH.equals(event.getType()))
+                .filter(event -> EventType.TECH.equals(event.getType()))
                 .map(DeviceEvent::getDevice)
                 .filter(device -> !uniqueDeviceIds.contains(device.getDeviceId()))
                 .toList();
@@ -45,7 +49,9 @@ public class DeviceServiceImpl implements DeviceService {
         readyToSendDevices.addAll(techDevices);
         readyToSendDevices.addAll(uniqueDevices);
 
-        kafkaProducerImpl.send(readyToSendDevices);
+        // ждём отправку (ошибки отправки уходят в DLT внутри producer) и только потом помечаем id известными
+        kafkaProducerImpl.send(readyToSendDevices).join();
+        deduplicateService.markAsKnown(uniqueDevices);
     }
 
 }

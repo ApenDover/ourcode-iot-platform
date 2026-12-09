@@ -58,4 +58,5 @@ public interface DeviceMapper {
     @Mapping(target = "targetVersion", source = "device.version")
     @Mapping(target = "status", source = "status")
     DeviceVersionResponse toUpdateVersionResponse(Device device, @Context String oldVersion);
+
 }

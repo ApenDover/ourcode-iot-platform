@@ -11,6 +11,18 @@ public class OrchestratorMetrics {
 
     private final MeterRegistry meterRegistry;
 
+    public void expiredCommandCompensated() {
+        meterRegistry.counter("orchestrator_expired_command_compensated").increment();
+    }
+
+    public void expiredCommandCompensationSkipped() {
+        meterRegistry.counter("orchestrator_expired_command_compensation_skipped").increment();
+    }
+
+    public void expiredCommandCompensationFailed() {
+        meterRegistry.counter("orchestrator_expired_command_compensation_failed").increment();
+    }
+
     public void routerAckSuccess() {
         meterRegistry.counter("orchestrator_router_ack_success").increment();
     }
@@ -73,6 +85,10 @@ public class OrchestratorMetrics {
 
     public void deviceServiceDeleteFail() {
         meterRegistry.counter("orchestrator_deviceService_delete_fail").increment();
+    }
+
+    public void deviceCreateSuccess() {
+        meterRegistry.counter("orchestrator_deviceService_create_success").increment();
     }
 
     public void deviceUpdateSuccess() {

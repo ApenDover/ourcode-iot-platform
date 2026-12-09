@@ -136,6 +136,7 @@ func (a *PostgresDataAdapter) PollCommands(ctx context.Context, routerSerial str
                 acked_at
         )
         SELECT * FROM updated_commands
+        ORDER BY created_at, id
     `, domain.CommandStatusSent, time.Now(), routerSerial, domain.CommandStatusPending)
 
 	if err != nil {
@@ -161,8 +162,10 @@ func (a *PostgresDataAdapter) PollCommands(ctx context.Context, routerSerial str
 			return nil, err
 		}
 
-		if err := json.Unmarshal(payloadBytes, &cmd.Payload); err != nil {
-			return nil, err
+		if len(payloadBytes) > 0 {
+			if err := json.Unmarshal(payloadBytes, &cmd.Payload); err != nil {
+				return nil, err
+			}
 		}
 
 		commands = append(commands, cmd)
@@ -208,7 +211,6 @@ func (a *PostgresDataAdapter) AckCommand(ctx context.Context, routerSerial strin
 	if errExec != nil {
 		return errExec
 	}
-	fmt.Sprintf("RowsAffected: %d", tag.RowsAffected())
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("ack failed: no matching command with id=%s and router_serial=%s in SENT status", commandID, routerSerial)
 	}
@@ -224,26 +226,74 @@ func (a *PostgresDataAdapter) AckCommand(ctx context.Context, routerSerial strin
 	return tx.Commit(ctx)
 }
 
-func (a *PostgresDataAdapter) MarkExpiredAsError(ctx context.Context, timeout time.Duration) error {
+// ExpireCommands: протухшие — SENT без ACK дольше sentTimeout и PENDING дольше pendingTimeout
+// (pendingTimeout <= 0 — PENDING не протухают). Строки блокируются FOR UPDATE SKIP LOCKED, поэтому
+// параллельный poll/ack их не тронет, а несколько реплик сервиса не опубликуют одно и то же дважды.
+// ERROR ставится только после успешного publish: если Kafka недоступна, транзакция откатывается
+// и команды будут опубликованы на следующей проверке (at-least-once).
+func (a *PostgresDataAdapter) ExpireCommands(ctx context.Context, sentTimeout, pendingTimeout time.Duration, limit int,
+	publish func(ctx context.Context, cmds []domain.ExpiredCommand) error) (int, error) {
 	tx, err := a.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer tx.Rollback(ctx)
 
-	query := `
-		UPDATE commands
-		SET status = $1
-		WHERE status = $2
-		  AND sent_at < $3
-	`
-
-	deadline := time.Now().Add(-timeout)
-
-	_, err = tx.Exec(ctx, query, domain.CommandStatusError, domain.CommandStatusSent, deadline)
+	now := time.Now()
+	rows, err := tx.Query(ctx, `
+		SELECT c.id, r.serial_number, c.command_type, c.payload, c.status
+		FROM commands c
+		JOIN routers r ON r.id = c.router_id
+		WHERE (c.status = $1 AND c.sent_at < $2)
+		   OR ($3 AND c.status = $4 AND c.created_at < $5)
+		ORDER BY c.created_at
+		LIMIT $6
+		FOR UPDATE OF c SKIP LOCKED
+	`, domain.CommandStatusSent, now.Add(-sentTimeout),
+		pendingTimeout > 0, domain.CommandStatusPending, now.Add(-pendingTimeout),
+		limit)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	return tx.Commit(ctx)
+	expired := make([]domain.ExpiredCommand, 0, limit)
+	ids := make([]uuid.UUID, 0, limit)
+	for rows.Next() {
+		var cmd domain.ExpiredCommand
+		var payloadBytes []byte
+		if err := rows.Scan(&cmd.ID, &cmd.RouterSerial, &cmd.CommandType, &payloadBytes, &cmd.PreviousStatus); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if len(payloadBytes) > 0 {
+			if err := json.Unmarshal(payloadBytes, &cmd.Payload); err != nil {
+				rows.Close()
+				return 0, fmt.Errorf("payload команды %s: %w", cmd.ID, err)
+			}
+		}
+		cmd.ExpiredAt = now
+		expired = append(expired, cmd)
+		ids = append(ids, cmd.ID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(expired) == 0 {
+		return 0, nil
+	}
+
+	if err := publish(ctx, expired); err != nil {
+		return 0, fmt.Errorf("публикация протухших команд: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE commands SET status = $1 WHERE id = ANY($2)`,
+		domain.CommandStatusError, ids); err != nil {
+		return 0, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return len(expired), nil
 }

@@ -21,6 +21,11 @@ var (
 		Help: "Total number of commands acknowledged",
 	})
 
+	CommandsExpired = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "commands_expired_total",
+		Help: "Total number of expired commands published for rollback",
+	})
+
 	MethodDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "method_duration_seconds",
 		Help:    "Time spent processing commands",

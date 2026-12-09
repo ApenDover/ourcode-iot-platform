@@ -3,6 +3,7 @@ package ts.andrey.orchestrator.infrastructure.mapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.protobuf.Struct;
+import com.google.protobuf.util.JsonFormat;
 import com.google.protobuf.Value;
 import lombok.experimental.UtilityClass;
 
@@ -78,23 +79,17 @@ public class ProtoPayloadMapper {
                 .build();
     }
 
+    /**
+     * Через JSON, чтобы вложенные объекты и списки стали Struct/ListValue, а не строкой из toString().
+     */
     private Struct mapToStructSimple(Map<String, Object> map) {
-        Struct.Builder builder = Struct.newBuilder();
-        for (Map.Entry<String, Object> entry : map.entrySet()) {
-            Value value = convertToValueSimple(entry.getValue());
-            builder.putFields(entry.getKey(), value);
+        try {
+            final var builder = Struct.newBuilder();
+            JsonFormat.parser().merge(OBJECT_MAPPER.writeValueAsString(map), builder);
+            return builder.build();
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Payload не конвертируется в protobuf Struct", e);
         }
-        return builder.build();
-    }
-
-    private Value convertToValueSimple(Object obj) {
-        return switch (obj) {
-            case null -> Value.newBuilder().setNullValue(com.google.protobuf.NullValue.NULL_VALUE).build();
-            case String s -> Value.newBuilder().setStringValue(s).build();
-            case Boolean b -> Value.newBuilder().setBoolValue(b).build();
-            case Number number -> Value.newBuilder().setNumberValue(number.doubleValue()).build();
-            default -> Value.newBuilder().setStringValue(obj.toString()).build();
-        };
     }
 
 }

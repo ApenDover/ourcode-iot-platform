@@ -97,7 +97,8 @@ paths:
       summary: Зафиксировать целевую версию устройства (Шаг A SAGA)
       description: |
         Обновляет версию устройства и устанавливает статус UPDATING.
-        Используется оптимистичная блокировка через поле version.
+        Оптимистичная блокировка через etag: обновление выполняется, только если etag совпал
+        и устройство не в UPDATING (compare-and-set), etag увеличивается на 1.
       operationId: updateDeviceVersion
       parameters:
         - $ref: '#/components/parameters/DeviceId'
@@ -119,7 +120,7 @@ paths:
         '404':
           $ref: '#/components/responses/DeviceError'
         '409':
-          description: Конфликт версий (optimistic locking)
+          description: Etag не совпал, устройство уже в UPDATING или изменено параллельно
           content:
             application/problem+json:
               schema:
@@ -132,7 +133,7 @@ paths:
       summary: Откат версии устройства (Компенсация SAGA)
       description: |
         Откатывает версию устройства к предыдущему значению и устанавливает статус READY.
-        Должен быть идемпотентным.
+        Идемпотентен: повтор уже выполненного отката (тот же etag и rollbackVersion) возвращает 200.
       operationId: rollbackDeviceVersion
       parameters:
         - $ref: '#/components/parameters/DeviceId'
@@ -153,6 +154,12 @@ paths:
           $ref: '#/components/responses/DeviceError'
         '404':
           $ref: '#/components/responses/DeviceError'
+        '409':
+          description: Etag не совпал, устройство уже в READY (не повтор этого отката) или изменено параллельно
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/DeviceError'
 
 components:
   parameters:
@@ -218,6 +225,7 @@ components:
 
     DeviceUpdateRequest:
       type: object
+      description: Обновляются только deviceType и meta; версия и статус меняются шагами саги
       properties:
         deviceType:
           type: string
@@ -225,6 +233,7 @@ components:
           type: string
         version:
           type: string
+          description: Не используется
         status:
           $ref: '#/components/schemas/DeviceStatus'
 
@@ -245,6 +254,7 @@ components:
 
     DeviceVersionRollbackRequest:
       type: object
+      description: Поле status не используется — откат всегда переводит устройство в READY
       required: [rollbackVersion, status]
       properties:
         rollbackVersion:

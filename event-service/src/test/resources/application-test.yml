@@ -46,3 +46,4 @@ spring:
 app:
   events:
     page-size: 100
+    max-range-days: 31

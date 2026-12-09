@@ -39,7 +39,7 @@ spring:
   application:
     name: event-collector
   kafka:
-    bootstrap-servers: localhost:9093
+    bootstrap-servers: localhost:9094
     template:
       events:
         topic: events
@@ -67,7 +67,7 @@ spring:
       fetch-max-wait: 500
       fetch-min-size: 1024
       enable-auto-commit: false
-      group-id: device-group
+      group-id: ${spring.application.name}
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: io.confluent.kafka.serializers.KafkaAvroDeserializer

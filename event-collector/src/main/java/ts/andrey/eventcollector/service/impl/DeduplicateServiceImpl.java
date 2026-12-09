@@ -30,29 +30,34 @@ public class DeduplicateServiceImpl implements DeduplicateService {
     private final DeviceEventMapper deviceEventMapper;
 
     /**
+     * Ничего не сохраняет: id помечаются известными только после отправки в топик device
+     * ({@link #markAsKnown}), иначе сбой отправки навсегда «спрячет» новое устройство.
+     *
      * @return список device которых нет ни в simpleCache ни в cassandra
      */
     @Observed(name = "deduplicateService")
     public List<Device> getUniqueDevices(List<Device> devices) {
 
-        final var uncachedDeviceId = devices.stream()
+        // пустой id не может быть ключом в Cassandra — такие устройства отбрасываются сразу
+        // Set, а не List: contains по списку на пачке в десятки тысяч событий — O(n·m)
+        final Set<String> uncachedDeviceId = devices.stream()
+                .filter(Objects::nonNull)
                 .map(Device::getDeviceId)
-                .distinct()
+                .filter(StringUtils::isNotEmpty)
                 .filter(it -> !simpleCache.contains(it))
-                .toList();
+                .collect(Collectors.toSet());
 
         final var uncached = devices.stream()
+                .filter(Objects::nonNull)
                 .filter(it -> uncachedDeviceId.contains(it.getDeviceId()))
                 .toList();
 
         final var deviceEntities = deviceEventMapper.deviceToEntityList(uncached);
         final var unsavedDevices = deviceDataService.getUnsavedDeviceIds(deviceEntities);
-        deviceDataService.saveDeviceIds(unsavedDevices);
 
-        final var unsavedDeviceIds = unsavedDevices.stream()
+        final Set<String> unsavedDeviceIds = unsavedDevices.stream()
                 .map(DeviceEntity::getDeviceId)
-                .distinct()
-                .toList();
+                .collect(Collectors.toSet());
 
         return uncached.stream()
                 .filter(Objects::nonNull)
@@ -60,6 +65,11 @@ public class DeduplicateServiceImpl implements DeduplicateService {
                         && unsavedDeviceIds.contains(device.getDeviceId()))
                 .filter(distinctByKey(Device::getDeviceId))
                 .toList();
+    }
+
+    @Observed(name = "deduplicateService-mark-known")
+    public void markAsKnown(List<Device> devices) {
+        deviceDataService.saveDeviceIds(deviceEventMapper.deviceToEntityList(devices));
     }
 
     public static <T> Predicate<T> distinctByKey(Function<? super T, ?> keyExtractor) {

@@ -21,9 +21,9 @@
         "name": "EventType",
         "symbols": [
           "TEMPERATURE",
-          "TECH",
           "HUMIDITY",
           "STATUS",
+          "TECH",
           "ERROR"
         ]
       }

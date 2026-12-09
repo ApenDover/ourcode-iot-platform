@@ -1,20 +1,26 @@
 @startuml
-actor KafkaBroker
-participant "DeviceConsumer" as DC  #lightblue
-participant "SchemaRegistry" as AVRO
-participant "DeviceEventConsumer" as DC  #lightblue
-participant "DeviceService" as DS  #lightblue
-participant "DeviceRepository" as REPO  #lightblue
-participant "ShardingSphere" as SS  #lightgreen
-participant "Postgres" as DB
+title device-collector: регистрация устройств и закрытие саги
 
-KafkaBroker --> DC : события в Avro (DeviceEvents)
-DC -> AVRO : десериализация Avro
-AVRO -> DC : DeviceEvents
-DC -> DS : DeviceEvents
+queue "Kafka: device" as K
+participant "KafkaDeviceConsumer" as DC #lightblue
+participant "DeviceDataService" as DS #lightblue
+participant "DeviceBatchRepository" as REPO #lightblue
+participant "ShardingSphere" as SS #lightgreen
+database "Postgres (шарды)" as DB
+queue "Kafka: device.DLT" as DLT
 
-DS -> REPO : сохранить
-REPO -> SS : сохранить
-SS -> DB : сохранить
-
+K -> DC : батч Device (Avro)
+DC -> DC : пропустить не десериализованные (null)
+DC -> DS : batchUpsert(devices)
+DS -> DS : один device_id — одна запись\n(последняя, update = OR по всем)
+DS -> REPO : обычные: upsert(device_type, meta)
+REPO -> SS : INSERT ... ON CONFLICT DO UPDATE
+SS -> DB : по шардам
+DS -> REPO : TECH (update=true): upsert + status=READY
+REPO -> SS : INSERT ... ON CONFLICT DO UPDATE SET status
+SS -> DB : по шардам — сага закрыта
+alt ошибка БД
+  DS -> DS : повтор (кроме нарушений целостности)
+  DS -> DLT : DeviceError (DEVICE_COLLECTOR)
+end
 @enduml

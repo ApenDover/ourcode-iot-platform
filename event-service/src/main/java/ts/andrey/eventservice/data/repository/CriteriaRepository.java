@@ -18,56 +18,67 @@ import ts.andrey.eventservice.exception.EventServiceException;
 import ts.andrey.eventservice.mapper.EventMapper;
 import ts.andrey.eventservice.model.EventFilterRequest;
 
-import java.util.List;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 @Slf4j
 @Repository
 @RequiredArgsConstructor
 public class CriteriaRepository {
 
-    private static final ConcurrentMap<UUID, DeviceEventKey> EVENT_KEY_CACHE = new ConcurrentHashMap<>();
     private static final String TIMESTAMP_FIELD = "timestamp";
     private static final String DEVICE_ID_FIELD = "device_id";
+    private static final String DAY_FIELD = "day";
+    private static final String TYPE_FIELD = "type";
+    private static final int EVENT_KEY_CACHE_SIZE = 10_000;
+
+    /**
+     * eventId -> полный ключ события. Ключ события не меняется, поэтому кэшировать безопасно,
+     * но размер ограничен (LRU): иначе каждый когда-либо запрошенный eventId живёт в памяти вечно.
+     */
+    private final Map<UUID, DeviceEventKey> eventKeyCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(EVENT_KEY_CACHE_SIZE, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<UUID, DeviceEventKey> eldest) {
+                    return size() > EVENT_KEY_CACHE_SIZE;
+                }
+            });
 
     private final CassandraTemplate cassandraTemplate;
     private final EventMapper eventMapper;
 
-    public List<DeviceEventEntity> getEventsByFilter(EventFilterRequest filter, Pageable pageable) {
-        var query = buildBaseQuery(filter);
-        query = query.pageRequest(pageable);
-        return cassandraTemplate.select(query, DeviceEventEntity.class);
+    /**
+     * Часть событий одних суток устройства (одна партиция). {@code filter} уже с конкретными from/to.
+     */
+    public Slice<DeviceEventEntity> getDaySlice(EventFilterRequest filter, LocalDate day, Pageable pageable) {
+        return cassandraTemplate.slice(buildDayQuery(filter, day).pageRequest(pageable), DeviceEventEntity.class);
     }
 
-    public Slice<DeviceEventEntity> getEventsSlice(EventFilterRequest filter, Pageable pageable) {
-        var query = buildBaseQuery(filter);
-        query = query.pageRequest(pageable);
-        return cassandraTemplate.slice(query, DeviceEventEntity.class);
+    public long countDay(EventFilterRequest filter, LocalDate day) {
+        return cassandraTemplate.count(buildDayQuery(filter, day), DeviceEventEntity.class);
     }
 
-    public long countEventsByFilter(EventFilterRequest filter) {
-        var query = buildBaseQuery(filter);
-        return cassandraTemplate.count(query, DeviceEventEntity.class);
-    }
-
-    private Query buildBaseQuery(EventFilterRequest filter) {
-        var query = Query.query(Criteria.where(DEVICE_ID_FIELD).is(filter.getDeviceId()));
-        if (filter.getFromTimestamp() != null) {
-            query = query.and(Criteria.where(TIMESTAMP_FIELD).gte(filter.getFromTimestamp()));
+    private Query buildDayQuery(EventFilterRequest filter, LocalDate day) {
+        var query = Query.query(
+                Criteria.where(DEVICE_ID_FIELD).is(filter.getDeviceId()),
+                Criteria.where(DAY_FIELD).is(day),
+                Criteria.where(TIMESTAMP_FIELD).gte(filter.getFromTimestamp()),
+                Criteria.where(TIMESTAMP_FIELD).lte(filter.getToTimestamp()));
+        if (filter.getType() != null && !filter.getType().isBlank()) {
+            // type не входит в ключ; ALLOW FILTERING здесь безопасен — запрос всегда в пределах одной партиции
+            query = query.and(Criteria.where(TYPE_FIELD).is(filter.getType().toUpperCase()))
+                    .withAllowFiltering();
         }
-        if (filter.getToTimestamp() != null) {
-            query = query.and(Criteria.where(TIMESTAMP_FIELD).lte(filter.getToTimestamp()));
-        }
-        query = query.sort(Sort.by(Sort.Order.desc(TIMESTAMP_FIELD)));
-        return query;
+        return query.sort(Sort.by(Sort.Order.desc(TIMESTAMP_FIELD)));
     }
 
     public DeviceEventEntity getEventByDeviceIdAndEventId(String deviceId, UUID eventId) {
-        var hashedKey = EVENT_KEY_CACHE.get(eventId);
+        var hashedKey = eventKeyCache.get(eventId);
         if (Objects.isNull(hashedKey)) {
             final var keyKey = new EventKeyEntityKey();
             keyKey.setEventId(eventId);
@@ -75,7 +86,7 @@ public class CriteriaRepository {
                     .orElseThrow(() -> new EventServiceException(
                             ErrorExceptionMessages.EVENT_NOT_FOUND, eventId));
             final var eKey = eventMapper.mapFromEntityKey(key);
-            EVENT_KEY_CACHE.put(eventId, eKey);
+            eventKeyCache.put(eventId, eKey);
             hashedKey = eKey;
         }
         return Optional.ofNullable(cassandraTemplate.selectOneById(hashedKey, DeviceEventEntity.class))

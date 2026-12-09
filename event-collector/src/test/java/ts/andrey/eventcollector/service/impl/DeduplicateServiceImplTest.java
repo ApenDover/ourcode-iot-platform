@@ -50,10 +50,10 @@ class DeduplicateServiceImplTest {
         // GIVEN
         final var input = new ArrayList<>(
                 List.of(
-                        new Device("deviceId-0", "type", "meta", Instant.ofEpochMilli(312L)),
-                        new Device("deviceId-1", "type", "meta", Instant.ofEpochMilli(312L)),
-                        new Device("", "type", "meta", Instant.ofEpochMilli(312L)),
-                        new Device(null, "type", "meta", Instant.ofEpochMilli(312L))
+                        new Device("deviceId-0", "type", "meta", false, Instant.ofEpochMilli(312L)),
+                        new Device("deviceId-1", "type", "meta", false, Instant.ofEpochMilli(312L)),
+                        new Device("", "type", "meta", false, Instant.ofEpochMilli(312L)),
+                        new Device(null, "type", "meta", false, Instant.ofEpochMilli(312L))
                 )
         );
 

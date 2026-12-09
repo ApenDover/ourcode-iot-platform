@@ -21,7 +21,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
                 ImportOption.DoNotIncludeJars.class
         }
 )
-class PackageArchitectureTest {
+final class PackageArchitectureTest {
+
+    private PackageArchitectureTest() {
+    }
 
     @ArchTest
     static final ArchRule only_rest_controllers_in_adapter_in_package = classes()

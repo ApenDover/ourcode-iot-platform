@@ -14,14 +14,19 @@ import ts.andrey.iotcommon.exception.IotException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.Instant;
+import java.util.Objects;
 
 @UtilityClass
 public class MessageDltBuilder {
 
-    public SpecificRecordBase getMessage(SpecificRecordBase avroMessage, Throwable ex) {
+    /**
+     * @param errorSource сервис, в котором произошла ошибка
+     */
+    public SpecificRecordBase getMessage(SpecificRecordBase avroMessage, Throwable ex, ErrorSource errorSource) {
         final var sw = new StringWriter();
         ex.printStackTrace(new PrintWriter(sw));
-        final var meta = new ErrorMeta(ErrorSource.EVENT_COLLECTOR, ex.getMessage(), sw.toString());
+        final var reason = Objects.requireNonNullElse(ex.getMessage(), ex.getClass().getName());
+        final var meta = new ErrorMeta(errorSource, reason, sw.toString());
         if (avroMessage instanceof DeviceEventError || avroMessage instanceof DeviceError) {
             return avroMessage;
         }

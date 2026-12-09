@@ -1,5 +1,6 @@
 package ts.andrey.orchestrator.infrastructure.adapter.out;
 
+import feign.FeignException;
 import io.micrometer.observation.annotation.Observed;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +11,7 @@ import ts.andrey.device.model.DeviceVersionRollbackRequest;
 import ts.andrey.device.model.DeviceVersionUpdateRequest;
 import ts.andrey.orchestrator.application.port.DeviceServicePort;
 import ts.andrey.orchestrator.domain.exception.DeviceServiceRollbackException;
+import ts.andrey.orchestrator.domain.exception.DeviceStateConflictException;
 import ts.andrey.orchestrator.dto.Device;
 import ts.andrey.orchestrator.dto.DeviceCreateRequest;
 import ts.andrey.orchestrator.dto.DeviceUpdateRequest;
@@ -51,7 +53,8 @@ public class DeviceServiceAdapter implements DeviceServicePort {
     @Override
     @Observed(name = "DeviceTransportDeleteById")
     public void deleteDevice(String deviceId) {
-        requestTimerUtil.recordExternal("device-service", "deleteDevice", "http", () -> deviceServiceClient.deleteDevice(deviceId));
+        requestTimerUtil.recordExternal("device-service", "deleteDevice", "http",
+                () -> deviceServiceClient.deleteDevice(deviceId));
     }
 
     @Override
@@ -96,6 +99,8 @@ public class DeviceServiceAdapter implements DeviceServicePort {
                 final var deviceVersionResponse = deviceServiceClient.rollbackDeviceVersion(deviceId, request);
                 return deviceVersionResponse.getBody();
             });
+        } catch (FeignException.Conflict ex) {
+            throw new DeviceStateConflictException(ex.contentUTF8(), ex);
         } catch (Exception ex) {
             log.error("RollbackDeviceVersion fail: {}", ex.getMessage(), ex);
             throw new DeviceServiceRollbackException(ex);

@@ -27,9 +27,13 @@ public class EventKeyEntity {
 
     @Override
     public boolean equals(Object o) {
-        if (o == null || getClass() != o.getClass()) return false;
-        EventKeyEntity that = (EventKeyEntity) o;
-        return Objects.equals(key, that.key) && Objects.equals(timestamp, that.timestamp) && Objects.equals(deviceId, that.deviceId);
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
+        final var that = (EventKeyEntity) o;
+        return Objects.equals(key, that.key)
+                && Objects.equals(timestamp, that.timestamp)
+                && Objects.equals(deviceId, that.deviceId);
     }
 
     @Override

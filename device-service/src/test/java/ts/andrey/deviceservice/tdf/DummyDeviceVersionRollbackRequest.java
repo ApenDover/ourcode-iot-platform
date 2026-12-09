@@ -4,7 +4,6 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import ts.andrey.dto.DeviceStatus;
 import ts.andrey.dto.DeviceVersionRollbackRequest;
-import ts.andrey.dto.DeviceVersionUpdateRequest;
 
 @NoArgsConstructor(access = AccessLevel.PACKAGE)
 public class DummyDeviceVersionRollbackRequest {

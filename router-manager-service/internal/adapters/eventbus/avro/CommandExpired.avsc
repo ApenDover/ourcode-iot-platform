@@ -1,0 +1,37 @@
+{
+  "type": "record",
+  "name": "CommandExpired",
+  "namespace": "com.nashkod.avro",
+  "doc": "router-manager-service: команда протухла (роутер не забрал или не подтвердил её вовремя). Слушатель саги откатывает изменения.",
+  "fields": [
+    {
+      "name": "commandId",
+      "type": "string"
+    },
+    {
+      "name": "routerSerial",
+      "type": "string"
+    },
+    {
+      "name": "commandType",
+      "type": "string"
+    },
+    {
+      "name": "payload",
+      "type": "string",
+      "doc": "payload команды в JSON, как его прислал отправитель"
+    },
+    {
+      "name": "previousStatus",
+      "type": "string",
+      "doc": "PENDING — роутер команду не забирал, SENT — забрал, но не подтвердил"
+    },
+    {
+      "name": "expiredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-millis"
+      }
+    }
+  ]
+}

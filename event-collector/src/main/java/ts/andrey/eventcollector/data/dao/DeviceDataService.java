@@ -9,14 +9,22 @@ import reactor.core.publisher.Flux;
 import ts.andrey.eventcollector.data.entity.DeviceEntity;
 import ts.andrey.eventcollector.data.repository.DeviceReactRepository;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class DeviceDataService {
+
+    /**
+     * Порции ключей для SELECT ... IN: один IN на всю пачку (до max-poll-records id) — это
+     * один тяжёлый запрос на координаторе Cassandra, рекомендуемый предел — десятки ключей.
+     */
+    private static final int LOOKUP_CHUNK_SIZE = 100;
+    private static final int LOOKUP_CONCURRENCY = 8;
 
     private final DeviceReactRepository deviceReactRepository;
 
@@ -28,8 +36,8 @@ public class DeviceDataService {
         final var fluxEvents = Flux.fromIterable(devices);
         deviceReactRepository.saveAll(fluxEvents)
                 .then()
-                .doOnTerminate(() -> log.info("Сохранил Device в Cassandra: [{}]", devices.size()))
-                .subscribe();
+                .doOnSuccess(_ -> log.info("Сохранил Device в Cassandra: [{}]", devices.size()))
+                .block();
     }
 
     @Observed(name = "cassandra-searching")
@@ -44,14 +52,16 @@ public class DeviceDataService {
 
         log.info("Пытаюсь определить существование deviceId в cassandra [{}]", ids.size());
 
-        final var modified = new ArrayList<>(devices);
+        final Set<String> savedIds = Flux.fromIterable(ids)
+                .buffer(LOOKUP_CHUNK_SIZE)
+                .flatMap(deviceReactRepository::findAllById, LOOKUP_CONCURRENCY)
+                .map(DeviceEntity::getDeviceId)
+                .collect(Collectors.toSet())
+                .block();
 
-        return deviceReactRepository.findAllById(Flux.fromIterable(ids))
-                .collectList()
-                .map(it -> {
-                    modified.removeAll(it);
-                    return modified;
-                }).block();
+        return devices.stream()
+                .filter(device -> savedIds == null || !savedIds.contains(device.getDeviceId()))
+                .toList();
     }
 
 }

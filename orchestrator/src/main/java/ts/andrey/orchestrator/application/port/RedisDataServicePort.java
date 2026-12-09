@@ -10,4 +10,13 @@ public interface RedisDataServicePort {
 
     void saveResponse(String idempotentKey, ApiV1DevicesDeviceIdVersionPost200Response response);
 
+    /**
+     * Атомарно (SET NX) занимает ключ на время выполнения запроса.
+     *
+     * @return false, если ключ уже занят другим запросом
+     */
+    boolean tryReserve(String idempotentKey);
+
+    void release(String idempotentKey);
+
 }

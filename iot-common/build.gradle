@@ -61,16 +61,25 @@ dependencies {
     compileOnly "org.projectlombok:lombok:${lombok}"
     annotationProcessor "org.projectlombok:lombok:${lombok}"
 
-    api "ts.andrey:iot-avro:1.0.0"
+    api "ts.andrey:iot-avro:1.1.0"
     api "org.springframework.kafka:spring-kafka"
     api "org.apache.commons:commons-lang3:${commonsLang3Version}"
     api "org.apache.commons:commons-collections4:${commonsCollections}"
     api "io.confluent:kafka-avro-serializer:${confluentVersion}"
     api "io.confluent:kafka-schema-registry-client:${confluentVersion}"
+    implementation "io.opentelemetry:opentelemetry-api"
+
+    testImplementation "org.springframework.boot:spring-boot-starter-test"
+    testImplementation "io.opentelemetry:opentelemetry-sdk-testing"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 
 
 }
 
 tasks.withType(JavaCompile).configureEach {
     options.compilerArgs += ["-parameters"]
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

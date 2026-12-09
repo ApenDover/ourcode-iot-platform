@@ -84,8 +84,10 @@ func (x *SendCommandRequest) GetPayload() *structpb.Struct {
 }
 
 type SendCommandResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Created       int32                  `protobuf:"varint,1,opt,name=created,proto3" json:"created,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Created int32                  `protobuf:"varint,1,opt,name=created,proto3" json:"created,omitempty"`
+	// id созданной команды; пусто, если команда создана сразу для всех роутеров
+	CommandId     string `protobuf:"bytes,2,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -125,6 +127,13 @@ func (x *SendCommandResponse) GetCreated() int32 {
 		return x.Created
 	}
 	return 0
+}
+
+func (x *SendCommandResponse) GetCommandId() string {
+	if x != nil {
+		return x.CommandId
+	}
+	return ""
 }
 
 type PollCommandsRequest struct {
@@ -420,9 +429,11 @@ const file_roma_proto_rawDesc = "" +
 	"\x12SendCommandRequest\x12#\n" +
 	"\rrouter_serial\x18\x01 \x01(\tR\frouterSerial\x12!\n" +
 	"\fcommand_type\x18\x02 \x01(\tR\vcommandType\x121\n" +
-	"\apayload\x18\x03 \x01(\v2\x17.google.protobuf.StructR\apayload\"/\n" +
+	"\apayload\x18\x03 \x01(\v2\x17.google.protobuf.StructR\apayload\"N\n" +
 	"\x13SendCommandResponse\x12\x18\n" +
-	"\acreated\x18\x01 \x01(\x05R\acreated\":\n" +
+	"\acreated\x18\x01 \x01(\x05R\acreated\x12\x1d\n" +
+	"\n" +
+	"command_id\x18\x02 \x01(\tR\tcommandId\":\n" +
 	"\x13PollCommandsRequest\x12#\n" +
 	"\rrouter_serial\x18\x01 \x01(\tR\frouterSerial\"\xd3\x02\n" +
 	"\aCommand\x12\x0e\n" +

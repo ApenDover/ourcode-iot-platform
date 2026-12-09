@@ -24,7 +24,8 @@ public enum ApiEndpoint {
     ACK_COMMAND("POST", "/api/v1/commands/ack", "Подтвердить выполнение команды"),
 
     // Orchestrator-specific endpoints
-    UPDATE_DEVICE_VERSION("POST", "/api/v1/devices/{deviceId}/version", "Обновить версию устройства (сага с компенсацией)");
+    UPDATE_DEVICE_VERSION("POST", "/api/v1/devices/{deviceId}/version",
+            "Обновить версию устройства (сага с компенсацией)");
 
     private final String method;
     private final String path;

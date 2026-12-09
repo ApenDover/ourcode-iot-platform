@@ -21,8 +21,10 @@ public class DeviceCacheServiceImpl implements DeviceService {
     private final DeviceService deviceDataServiceImpl;
 
     @Override
-    public Device updateVersion(String deviceId, Long etag, String updateVersion, DeviceStatus deviceStatus) {
-        final var updated = deviceDataServiceImpl.updateVersion(deviceId, etag, updateVersion, deviceStatus);
+    public Device updateVersion(String deviceId, Long expectedEtag, String version,
+                                DeviceStatus newStatus, DeviceStatus forbiddenStatus) {
+        final var updated = deviceDataServiceImpl.updateVersion(deviceId, expectedEtag, version,
+                newStatus, forbiddenStatus);
         deviceCacheService.saveDevice(updated);
         return updated;
     }

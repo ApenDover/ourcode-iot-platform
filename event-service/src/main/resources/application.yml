@@ -48,6 +48,12 @@ management:
 spring:
   application:
     name: event-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${EVENT_SERVICE_JWT_ISSUER_URI:http://keycloak:8080/realms/iot-platform}
+          audiences: device-service,orchestrator,account
   task:
     execution:
       pool:
@@ -74,3 +80,5 @@ app:
   print-log: true
   events:
     page-size: 100
+    # события хранятся по суткам; запрос без from — последние max-range-days суток, длиннее — 400
+    max-range-days: ${EVENT_SERVICE_MAX_RANGE_DAYS:31}

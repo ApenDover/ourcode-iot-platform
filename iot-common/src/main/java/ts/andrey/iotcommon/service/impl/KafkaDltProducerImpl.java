@@ -8,6 +8,7 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 import ts.andrey.iotcommon.metrics.GlobalKafkaMetrics;
@@ -28,8 +29,9 @@ public class KafkaDltProducerImpl extends AbstractKafkaProducer implements Kafka
     public KafkaDltProducerImpl(KafkaTemplate<String, SpecificRecordBase> kafkaTemplate,
                                 GlobalKafkaMetrics globalKafkaMetrics,
                                 @Qualifier("deviceDlt") NewTopic deviceDlt,
-                                @Qualifier("deviceEventDlt") NewTopic deviceEventDlt) {
-        super(kafkaTemplate, globalKafkaMetrics, deviceDlt, deviceEventDlt);
+                                @Qualifier("deviceEventDlt") NewTopic deviceEventDlt,
+                                @Value("${spring.application.name}") String applicationName) {
+        super(kafkaTemplate, globalKafkaMetrics, deviceDlt, deviceEventDlt, applicationName);
         this.deviceEventDlt = deviceEventDlt.name();
         this.deviceDlt = deviceDlt.name();
     }

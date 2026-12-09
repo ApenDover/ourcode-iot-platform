@@ -1,39 +1,49 @@
-@startuml Containers
-!includeurl https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+@startuml
+!include <C4/C4_Container>
+
+title Общая схема потоков данных
 
 Container_Boundary(platform, "IoT Platform") {
-    Container(router, "Router", "GO", "Устройство")
-    Container(routermanager, "Router Manager", "GO", "Управление устройствами")
-    Container(eventcollector, "Event Collector", "Spring Boot", "Сбор событий")
-    Container(cassandra, "Cassandra", "events", "Хранение событий") #gray
-    Container(eventservice, "Event Service", "Spring Boot", "Сбор событий")
-    Container(devicecollector, "Device Collector", "Spring Boot", "Сбор устройств")
-    Container(routermanagerdb, "Router Manager DataBase", "Postgres", "Хранение команд") #gray
-    Container(devicedb, "Device DataBase", "Postgres", "Хранение устройств") #gray
-    Container(devser, "Device Service", "Spring Boot", "CRUD над devices")
+    Container(router, "Router", "GO", "Устройство: poll/ack команд, события STATUS/TECH")
+    Container(routermanager, "Router Manager", "GO, gRPC", "Очередь команд роутерам")
+    Container(routermanagerdb, "Router Manager DataBase", "Postgres + Redis", "Роутеры и команды") #gray
+    Container(eventcollector, "Event Collector", "Spring Boot", "Сохраняет события, выделяет новые устройства и TECH-сигналы")
+    Container(cassandra, "Cassandra", "events", "События, ключи событий, известные deviceId") #gray
+    Container(eventservice, "Event Service", "Spring Boot", "Чтение событий")
+    Container(devicecollector, "Device Collector", "Spring Boot", "Регистрация устройств, закрытие саги (READY)")
+    Container(devicedb, "Device DataBase", "Postgres, 2 шарда + реплики", "Хранение устройств") #gray
+    Container(devser, "Device Service", "Spring Boot + Redis", "CRUD устройств, шаги саги")
+    Container(failed, "Failed Events Processor", "Spring Boot", "DLT → MinIO")
+    Container(minio, "MinIO", "S3", "Архив ошибок") #gray
     Container(kafkaproducer, "Kafka Producer", "Spring Boot", "Системный сервис для тестирования") #333355
-    Container(kafka, "Kafka", "Avro", "Хранение событий и устройств") #gray
+    Container(kafka, "Kafka", "Avro", "events, device, command-expired, *.DLT") #gray
     Container(keycloak, "keycloak", "keycloak", "Авторизация") #gray
-    Container(orchestrator, "Orchestrator", "Spring Boot", "Оркестрация")
+    Container(orchestrator, "Orchestrator", "Spring Boot + Redis", "Оркестрация, сага обновления версии")
 }
-Rel("orchestrator", "devser", "CRUD device")
-Rel("orchestrator", "routermanager", "Создание команд")
-Rel("orchestrator", "keycloak", "JWT")
 
-Rel("kafkaproducer", "kafka", "event")
-Rel("kafkaproducer", "keycloak", "JWT")
-Rel("devser", "keycloak", "JWT")
-Rel("eventservice", "keycloak", "JWT")
+Rel("orchestrator", "devser", "CRUD device, version/rollback")
+Rel("orchestrator", "eventservice", "события")
+Rel("orchestrator", "routermanager", "создание команд (gRPC)")
+Rel("orchestrator", "keycloak", "проверка JWT, сервисный токен")
+Rel("devser", "keycloak", "проверка JWT")
+Rel("eventservice", "keycloak", "проверка JWT")
+Rel("kafkaproducer", "kafka", "event, *.DLT")
+Rel("kafkaproducer", "keycloak", "выдача JWT")
+
+Rel("router", "routermanager", "POLL / ACK (gRPC)")
+Rel("routermanager", "routermanagerdb", "команды и статус")
+Rel("routermanager", "kafka", "command-expired")
+Rel("kafka", "orchestrator", "command-expired → откат")
+Rel("router", "kafka", "event STATUS / TECH")
+
 Rel("kafka", "eventcollector", "event")
 Rel("eventcollector", "cassandra", "event")
-Rel("eventservice", "cassandra", "get event")
-Rel("eventcollector", "kafka", "device")
+Rel("eventcollector", "kafka", "device (новые + TECH)")
 Rel("kafka", "devicecollector", "device")
-Rel("devicecollector", "devicedb", "device")
+Rel("devicecollector", "devicedb", "upsert device")
 Rel("devser", "devicedb", "CRUD над devices")
-
-Rel("router", "routermanager", "POLL")
-Rel("router", "routermanager", "ACK")
-Rel("routermanager", "routermanagerdb", "команды и статус")
+Rel("eventservice", "cassandra", "get event")
+Rel("kafka", "failed", "*.DLT")
+Rel("failed", "minio", "json")
 
 @enduml

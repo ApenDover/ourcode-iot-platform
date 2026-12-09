@@ -8,6 +8,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import ts.andrey.devicecollector.metrics.DeviceCollectorMetrics;
 import ts.andrey.devicecollector.service.impl.DeviceServiceImpl;
+import ts.andrey.iotcommon.tracing.KafkaBatchTracing;
 
 import java.util.ArrayList;
 
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 @RequiredArgsConstructor
 public class KafkaDeviceConsumer {
 
+    private final KafkaBatchTracing kafkaBatchTracing;
     private final DeviceServiceImpl deviceService;
     private final DeviceCollectorMetrics deviceCollectorMetrics;
 
@@ -26,10 +28,21 @@ public class KafkaDeviceConsumer {
             containerFactory = "kafkaBatchDeviceListenerContainerFactory"
     )
     public void handleEvents(ConsumerRecords<String, Device> records) {
+        kafkaBatchTracing.inBatchSpan(records, this::process);
+    }
+
+    private void process(ConsumerRecords<String, Device> records) {
         final var start = System.nanoTime();
         try {
             final var devices = new ArrayList<Device>();
-            records.forEach(message -> devices.add(message.value()));
+            records.forEach(message -> {
+                if (message.value() == null) {
+                    log.error("Сообщение {}-{}@{} не десериализовано, пропускаю",
+                            message.topic(), message.partition(), message.offset());
+                    return;
+                }
+                devices.add(message.value());
+            });
             log.info("Получена пачка из [{}] девайсов", devices.size());
             log.debug("Получены девайсы: [{}]", devices);
             deviceService.createOrUpdateDevice(devices);

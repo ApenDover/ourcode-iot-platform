@@ -1,13 +1,13 @@
 package ts.andrey.deviceservice.service.impl;
 
-import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ts.andrey.deviceservice.data.dao.DeviceDbDataService;
-import ts.andrey.deviceservice.data.repository.DeviceRepository;
+import ts.andrey.deviceservice.exception.DeviceServiceException;
+import ts.andrey.deviceservice.exception.ErrorExceptionMessages;
 import ts.andrey.deviceservice.mapper.DeviceMapper;
 import ts.andrey.deviceservice.metrics.DeviceMetrics;
 import ts.andrey.deviceservice.service.DeviceService;
@@ -61,13 +61,17 @@ public class DeviceDataServiceImpl implements DeviceService {
 
     @Override
     @Transactional
-    public Device updateVersion(String deviceId, Long etag, String updateVersion, DeviceStatus deviceStatus) {
-        final var device = deviceDbService.getDeviceByDeviceId(deviceId);
-        device.setApplication(appName);
-        device.setVersion(updateVersion);
-        device.setStatus(deviceStatus);
-        device.setEtag(etag);
-        return deviceMapper.toDevice(device);
+    public Device updateVersion(String deviceId, Long expectedEtag, String version,
+                                DeviceStatus newStatus, DeviceStatus forbiddenStatus) {
+        final var updated = deviceDbService.compareAndSetVersion(deviceId, expectedEtag, version,
+                newStatus, forbiddenStatus);
+        if (updated == 0) {
+            // либо устройства нет (404), либо его изменили между проверкой и записью (409)
+            deviceDbService.getDeviceByDeviceId(deviceId);
+            throw new DeviceServiceException(ErrorExceptionMessages.DEVICE_CONCURRENT_UPDATE, deviceId);
+        }
+        deviceMetrics.updateDeviceSuccess();
+        return deviceMapper.toDevice(deviceDbService.getDeviceByDeviceId(deviceId));
     }
 
     @Override

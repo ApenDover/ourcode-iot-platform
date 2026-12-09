@@ -23,7 +23,6 @@ import java.time.Duration;
 @ActiveProfiles("test")
 public abstract class BaseIntegrationTest {
 
-    private static final String LOCALHOST = "localhost:";
     private static final String LOCALHOST_HTTP = "http://localhost:";
 
     @Autowired
@@ -32,35 +31,22 @@ public abstract class BaseIntegrationTest {
     @Autowired
     public ObjectMapper objectMapper;
 
-    @SuppressWarnings("resource")
-    @Container
-    protected static final GenericContainer<?> zookeeper = new GenericContainer<>(
-            DockerImageName.parse("bitnami/zookeeper:latest"))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("zookeeper"))
-            .withNetwork(Network.SHARED)
-            .withNetworkAliases("int")
-            .withExposedPorts(2181)
-            .withEnv("ALLOW_ANONYMOUS_LOGIN", "yes");
-
-
     @Container
     protected static final KafkaContainer kafka = new KafkaContainer(
             DockerImageName.parse("apache/kafka-native:3.8.0"))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("kafka"))
+            .withNetworkAliases("kafka")
             .withNetwork(Network.SHARED)
             .withNetworkAliases("int")
             .withExposedPorts(9092, 9093)
-            .withEnv("KAFKA_CFG_ZOOKEEPER_CONNECT", "zookeeper:2181")
             .withEnv("ALLOW_PLAINTEXT_LISTENER", "yes")
             .withEnv("KAFKA_CFG_LISTENERS", "PLAINTEXT://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:9093")
-            .withEnv("KAFKA_CFG_ADVERTISED_LISTENERS", "PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:9093")
-            .dependsOn(zookeeper);
+            .withEnv("KAFKA_CFG_ADVERTISED_LISTENERS", "PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:9093");
 
     @SuppressWarnings("resource")
     @Container
     protected static final GenericContainer<?> schemaRegistry = new GenericContainer<>(
             DockerImageName.parse("confluentinc/cp-schema-registry:7.5.0"))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("schema-registry"))
+            .withNetworkAliases("schema-registry")
             .withNetwork(Network.SHARED)
             .withNetworkAliases("int")
             .withExposedPorts(8081)
@@ -71,9 +57,9 @@ public abstract class BaseIntegrationTest {
     @SuppressWarnings("resource")
     @Container
     protected static final GenericContainer<?> minio = new GenericContainer<>(
-            DockerImageName.parse("minio/minio:latest"))
+            DockerImageName.parse("elestio/minio:latest"))  // как в docker-compose: minio/minio убран из Docker Hub
             .withStartupTimeout(Duration.ofMinutes(1))
-            .withCreateContainerCmdModifier(cmd -> cmd.withName("minio"))
+            .withNetworkAliases("minio")
             .withNetwork(Network.SHARED)
             .withEnv("MINIO_ROOT_USER", "minio")
             .withEnv("MINIO_ROOT_PASSWORD", "password")
@@ -84,7 +70,7 @@ public abstract class BaseIntegrationTest {
 
     @DynamicPropertySource
     static void registerProperties(DynamicPropertyRegistry registry) {
-        registry.add("kafka.bootstrap.servers", () -> LOCALHOST + kafka.getFirstMappedPort());
+        registry.add("kafka.bootstrap.servers", kafka::getBootstrapServers);
         registry.add("schema.registry.url", () -> LOCALHOST_HTTP + schemaRegistry.getFirstMappedPort());
         registry.add("minio.url", () -> LOCALHOST_HTTP + minio.getFirstMappedPort());
     }

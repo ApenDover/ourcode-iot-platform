@@ -1,9 +1,9 @@
 package ts.andrey.orchestrator.infrastructure.handler;
 
-import feign.FeignException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -14,8 +14,7 @@ import ts.andrey.orchestrator.domain.exception.RouterManagerRollbackException;
 import ts.andrey.orchestrator.domain.metrics.OrchestratorMetrics;
 import ts.andrey.orchestrator.dto.ApiV1DevicesDeviceIdVersionPost502Response;
 import ts.andrey.orchestrator.infrastructure.metrics.FailMetricsProcessor;
-
-import java.util.Arrays;
+import ts.andrey.orchestrator.infrastructure.util.HttpStatusUtil;
 
 @Slf4j
 @RestControllerAdvice
@@ -23,6 +22,7 @@ import java.util.Arrays;
 public class DefaultExceptionHandler {
 
     private static final String INSTANCE_NAME = "ORCHESTRATOR";
+    private static final String TRACE = "traceId";
     private final OrchestratorMetrics orchestratorMetrics;
     private final FailMetricsProcessor failMetricsProcessor;
 
@@ -56,39 +56,23 @@ public class DefaultExceptionHandler {
                 .body(errorResult);
     }
 
-    @ExceptionHandler(value = FeignException.class)
-    public ResponseEntity<ts.andrey.orchestrator.dto.Error> handleException(FeignException ex, HttpServletRequest request) {
-        log.error("Ошибка FeignException, message: {}", ex.getMessage(), ex);
-        failMetricsProcessor.sendFail(request.getMethod(), request.getRequestURL().toString(), ex);
-        final var trace = String.valueOf(Arrays.stream(ex.getStackTrace())
-                .findFirst()
-                .orElse(null));
-
-        final var errorResult = new ts.andrey.orchestrator.dto.Error();
-        errorResult.setInstance(INSTANCE_NAME);
-        errorResult.setDetail(ex.getMessage());
-        errorResult.setTitle(ex.getLocalizedMessage());
-        errorResult.setTrace(trace);
-        return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
-                .body(errorResult);
-    }
-
     @ExceptionHandler(value = Exception.class)
     public ResponseEntity<ts.andrey.orchestrator.dto.Error> handleException(Exception ex, HttpServletRequest request) {
-        log.error("Ошибка Exception: {}", ex.getMessage(), ex);
-        failMetricsProcessor.sendFail(request.getMethod(), request.getRequestURL().toString(), ex);
-        final var trace = String.valueOf(Arrays.stream(ex.getStackTrace())
-                .findFirst()
-                .orElse(null));
+        final var status = HttpStatusUtil.resolve(ex);
+        if (status.is5xxServerError()) {
+            log.error("Ошибка {}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
+        } else {
+            log.warn("Ошибка {}: {}", ex.getClass().getSimpleName(), ex.getMessage());
+        }
+        failMetricsProcessor.sendFail(request.getMethod(), request.getRequestURI(), ex);
 
         final var errorResult = new ts.andrey.orchestrator.dto.Error();
         errorResult.setInstance(INSTANCE_NAME);
+        errorResult.setTitle(status.getReasonPhrase());
         errorResult.setDetail(ex.getMessage());
-        errorResult.setTitle(ex.getLocalizedMessage());
-        errorResult.setTrace(trace);
+        errorResult.setTrace(MDC.get(TRACE));
         return ResponseEntity
-                .status(HttpStatus.BAD_REQUEST)
+                .status(status)
                 .body(errorResult);
     }
 

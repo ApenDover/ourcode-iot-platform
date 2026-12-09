@@ -34,9 +34,12 @@ class ReadAndSaveIT extends BaseIntegrationTest {
     void successDeviceErrorCase() {
         // GIVEN
         final var message = DummyTDF.deviceError.getDefault();
+        // топик DLT в тесте свежий и с одной партицией — первое сообщение ляжет в partition 0, offset 0
         final var fileName = MinioNameGenerator.generateName(
                 message.getReceivedAt(),
-                message.getErrorMeta().getErrorSource().name()
+                "device",
+                message.getErrorMeta().getErrorSource().name(),
+                dltDeviceTopic, 0, 0
         );
 
         // WHEN
@@ -66,9 +69,12 @@ class ReadAndSaveIT extends BaseIntegrationTest {
     void successEventErrorCase() {
         // GIVEN
         final var message = DummyTDF.deviceEventError.getDefault();
+        // топик DLT в тесте свежий и с одной партицией — первое сообщение ляжет в partition 0, offset 0
         final var fileName = MinioNameGenerator.generateName(
                 message.getReceivedAt(),
-                message.getErrorMeta().getErrorSource().name()
+                "event",
+                message.getErrorMeta().getErrorSource().name(),
+                dltEventsTopic, 0, 0
         );
 
         // WHEN

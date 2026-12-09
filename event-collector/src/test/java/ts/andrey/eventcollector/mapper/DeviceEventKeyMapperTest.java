@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 import ts.andrey.eventcollector.tdf.DummyTDF;
 
+import java.time.LocalDate;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -25,6 +27,8 @@ class DeviceEventKeyMapperTest {
         assertEquals("c9a646d3-9c61-4cb7-b8cd-6f3b5e3d0f7a", actual.getKey().getEventId().toString());
         assertEquals("deviceId", actual.getKey().getDeviceId());
         assertEquals(125L, actual.getKey().getTimestamp());
+        // партиция — сутки события по UTC
+        assertEquals(LocalDate.of(1970, 1, 1), actual.getKey().getDay());
         assertEquals(EventType.TEMPERATURE, actual.getType());
         assertEquals("10", actual.getPayload());
     }

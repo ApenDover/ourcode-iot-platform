@@ -8,10 +8,11 @@ import ts.andrey.dto.EventPage;
 import ts.andrey.eventservice.data.entity.DeviceEventEntity;
 import ts.andrey.eventservice.data.entity.DeviceEventKey;
 import ts.andrey.eventservice.data.entity.EventKeyEntity;
+import ts.andrey.iotavro.EventDay;
 
 import java.util.List;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", imports = EventDay.class)
 public interface EventMapper {
 
     @Mapping(target = "eventId", source = "deviceEventEntity.key.eventId")
@@ -32,6 +33,7 @@ public interface EventMapper {
                                     String nextPageToken);
 
     @Mapping(target = "eventId", source = "eventKeyEntity.key.eventId")
+    @Mapping(target = "day", expression = "java(EventDay.of(eventKeyEntity.getTimestamp()))")
     DeviceEventKey mapFromEntityKey(EventKeyEntity eventKeyEntity);
 
     default JsonNullable<String> map(String value) {

@@ -45,6 +45,8 @@ spring:
         connection-timeout: 1000
         connection-request-timeout: 1000
         read-timeout-ms: 3000
+  kafka:
+    bootstrap-servers: localhost:9094
   data:
     redis:
       host: localhost
@@ -59,6 +61,11 @@ spring:
             client-secret: EKzEMfMvm7m0P4hcjDfb9ZMstLpVbSAU
             authorization-grant-type: authorization_code
             scope: openid,profile,email
+          orchestrator-service:
+            provider: keycloak
+            client-id: orchestrator
+            client-secret: EKzEMfMvm7m0P4hcjDfb9ZMstLpVbSAU
+            authorization-grant-type: client_credentials
         provider:
           keycloak:
             issuer-uri: http://localhost:7878/realms/iot-platform
@@ -80,6 +87,9 @@ orchestrator:
     router-manager:
       host: localhost
       port: 9092
+  kafka:
+    schema-registry-url: http://localhost:8081
+    command-expired-topic: command-expired
   redis:
     enabled: true
     ttl-minutes: 5
