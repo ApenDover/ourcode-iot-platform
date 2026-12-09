@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -38,13 +39,13 @@ public class DeduplicateServiceImpl implements DeduplicateService {
     public List<Device> getUniqueDevices(List<Device> devices) {
 
         // пустой id не может быть ключом в Cassandra — такие устройства отбрасываются сразу
-        final var uncachedDeviceId = devices.stream()
+        // Set, а не List: contains по списку на пачке в десятки тысяч событий — O(n·m)
+        final Set<String> uncachedDeviceId = devices.stream()
                 .filter(Objects::nonNull)
                 .map(Device::getDeviceId)
                 .filter(StringUtils::isNotEmpty)
-                .distinct()
                 .filter(it -> !simpleCache.contains(it))
-                .toList();
+                .collect(Collectors.toSet());
 
         final var uncached = devices.stream()
                 .filter(Objects::nonNull)
@@ -54,10 +55,9 @@ public class DeduplicateServiceImpl implements DeduplicateService {
         final var deviceEntities = deviceEventMapper.deviceToEntityList(uncached);
         final var unsavedDevices = deviceDataService.getUnsavedDeviceIds(deviceEntities);
 
-        final var unsavedDeviceIds = unsavedDevices.stream()
+        final Set<String> unsavedDeviceIds = unsavedDevices.stream()
                 .map(DeviceEntity::getDeviceId)
-                .distinct()
-                .toList();
+                .collect(Collectors.toSet());
 
         return uncached.stream()
                 .filter(Objects::nonNull)

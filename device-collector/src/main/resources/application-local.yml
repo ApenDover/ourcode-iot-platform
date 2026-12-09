@@ -73,7 +73,7 @@ spring:
       fetch-max-wait: 500
       fetch-min-size: 1024
       enable-auto-commit: false
-      group-id: device-group
+      group-id: ${spring.application.name}
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: io.confluent.kafka.serializers.KafkaAvroDeserializer

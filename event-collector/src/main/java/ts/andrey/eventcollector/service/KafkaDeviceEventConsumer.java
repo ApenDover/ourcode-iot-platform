@@ -8,6 +8,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import ts.andrey.eventcollector.metrics.EventCollectorMetrics;
 import ts.andrey.eventcollector.service.component.CollectorFacade;
+import ts.andrey.iotcommon.tracing.KafkaBatchTracing;
 
 import java.util.ArrayList;
 
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 @RequiredArgsConstructor
 public class KafkaDeviceEventConsumer {
 
+    private final KafkaBatchTracing kafkaBatchTracing;
     private final CollectorFacade collectorFacade;
     private final EventCollectorMetrics eventCollectorMetrics;
 
@@ -26,6 +28,10 @@ public class KafkaDeviceEventConsumer {
             containerFactory = "kafkaBatchDeviceEventsListenerContainerFactory"
     )
     public void handleEvents(ConsumerRecords<String, DeviceEvent> records) {
+        kafkaBatchTracing.inBatchSpan(records, this::process);
+    }
+
+    private void process(ConsumerRecords<String, DeviceEvent> records) {
         final var start = System.nanoTime();
         try {
             final var events = new ArrayList<DeviceEvent>();

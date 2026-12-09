@@ -12,6 +12,8 @@ import ts.andrey.iotcommon.service.KafkaProducer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -32,9 +34,9 @@ public class DeviceServiceImpl implements DeviceService {
                 .toList();
 
         final var uniqueDevices = deduplicateService.getUniqueDevices(devices);
-        final var uniqueDeviceIds = uniqueDevices.stream()
+        final Set<String> uniqueDeviceIds = uniqueDevices.stream()
                 .map(Device::getDeviceId)
-                .toList();
+                .collect(Collectors.toSet());
 
         // TECH — сигнал завершения саги от роутера, отправляется даже для уже известного устройства
         final var techDevices = deviceEvents.stream()

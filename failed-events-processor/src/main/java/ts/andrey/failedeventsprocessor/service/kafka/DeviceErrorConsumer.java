@@ -8,6 +8,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import ts.andrey.failedeventsprocessor.service.ErrorProcessor;
+import ts.andrey.iotcommon.tracing.KafkaBatchTracing;
 
 import java.util.ArrayList;
 
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 @RequiredArgsConstructor
 public class DeviceErrorConsumer {
 
+    private final KafkaBatchTracing kafkaBatchTracing;
     private final ErrorProcessor<DeviceError> errorProcessor;
 
     @KafkaListener(
@@ -24,6 +26,10 @@ public class DeviceErrorConsumer {
             containerFactory = "kafkaBatchDeviceErrorListenerContainerFactory"
     )
     public void handleEvents(ConsumerRecords<String, DeviceError> records) {
+        kafkaBatchTracing.inBatchSpan(records, this::process);
+    }
+
+    private void process(ConsumerRecords<String, DeviceError> records) {
         final var deviceErrors = new ArrayList<ConsumerRecord<String, DeviceError>>();
         records.forEach(message -> {
             if (message.value() == null) {
