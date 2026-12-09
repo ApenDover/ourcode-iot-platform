@@ -5,22 +5,21 @@ import (
 	"log/slog"
 	"os"
 	"router-manager-service/internal/conf/logutil"
+	"sync"
 
 	"go.opentelemetry.io/otel/trace"
 )
 
-const (
-	envLocal = "local"
-	envProd  = "prod"
-)
+const envProd = "prod"
 
-func GetLogger(ctx context.Context) *slog.Logger {
-	var log *slog.Logger
-	level := logutil.LoadConfig().Level
+// baseLogger создаётся один раз: GetLogger вызывается на каждый запрос и каждую запись в лог,
+// пересоздавать handler и перечитывать env на каждом вызове — лишние аллокации под нагрузкой.
+var baseLogger = sync.OnceValue(newBaseLogger)
+
+func newBaseLogger() *slog.Logger {
+	cfg := logutil.LoadConfig()
 	var logLevel slog.Level
-	switch level {
-	case "INFO":
-		logLevel = slog.LevelInfo
+	switch cfg.Level {
 	case "DEBUG":
 		logLevel = slog.LevelDebug
 	case "WARN":
@@ -30,15 +29,16 @@ func GetLogger(ctx context.Context) *slog.Logger {
 	default:
 		logLevel = slog.LevelInfo
 	}
-	switch logutil.LoadConfig().Profile {
-	case envLocal:
-		log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
-	case envProd:
-		log = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
-	default:
-		log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
+	opts := &slog.HandlerOptions{Level: logLevel}
+	if cfg.Profile == envProd {
+		return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 	}
+	return slog.New(slog.NewTextHandler(os.Stdout, opts))
+}
 
+// GetLogger возвращает логгер с traceId/spanId из ctx, если в нём есть span.
+func GetLogger(ctx context.Context) *slog.Logger {
+	log := baseLogger()
 	span := trace.SpanFromContext(ctx)
 	sc := span.SpanContext()
 

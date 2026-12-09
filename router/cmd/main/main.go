@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -10,6 +11,7 @@ import (
 	"router-manager-service/internal/conf/logutil"
 	"router-manager-service/internal/conf/util"
 	"syscall"
+	"time"
 )
 
 func main() {
@@ -58,6 +60,18 @@ func initializeDependencies(ctx context.Context, cfg *config.Config, log *slog.L
 			cleanupFuncs[i]()
 		}
 	}
+
+	tracerProvider, err := app.InitTracer(ctx, cfg.AlloyUrl)
+	if err != nil {
+		return nil, cleanup, fmt.Errorf("ошибка создания tracer: %w", err)
+	}
+	cleanupFuncs = append(cleanupFuncs, func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tracerProvider.Shutdown(shutdownCtx); err != nil {
+			log.Error("ошибка остановки tracer", slog.String("error", err.Error()))
+		}
+	})
 
 	deps := &app.Dependencies{
 		Config: cfg,

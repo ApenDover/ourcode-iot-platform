@@ -2,7 +2,6 @@ package innerkafka
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/binary"
 	"fmt"
 	"io/fs"
@@ -16,7 +15,8 @@ import (
 	"github.com/linkedin/goavro/v2"
 	"github.com/riferrei/srclient"
 	"github.com/segmentio/kafka-go"
-	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 //go:embed avro/*.avsc
@@ -140,7 +140,7 @@ func (p *Producer) SendDeviceEvent(ctx context.Context, event *DeviceEvent) erro
 	msg := kafka.Message{
 		Key:     []byte(event.Device.DeviceId),
 		Value:   messageValue,
-		Headers: []kafka.Header{},
+		Headers: traceHeaders(ctx),
 	}
 
 	if err := p.writer.WriteMessages(ctx, msg); err != nil {
@@ -187,8 +187,13 @@ func (p *Producer) Close() error {
 	return nil
 }
 
-func generateSpanID() trace.SpanID {
-	var id [8]byte
-	_, _ = rand.Read(id[:])
-	return trace.SpanID(id)
+// traceHeaders кладёт traceparent в заголовки: event-collector продолжит трейс цикла роутера.
+func traceHeaders(ctx context.Context) []kafka.Header {
+	carrier := propagation.MapCarrier{}
+	otel.GetTextMapPropagator().Inject(ctx, carrier)
+	headers := make([]kafka.Header, 0, len(carrier))
+	for k, v := range carrier {
+		headers = append(headers, kafka.Header{Key: k, Value: []byte(v)})
+	}
+	return headers
 }
