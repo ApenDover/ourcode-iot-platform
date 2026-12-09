@@ -8,6 +8,7 @@ import org.apache.shardingsphere.driver.api.ShardingSphereDataSourceFactory;
 import org.apache.shardingsphere.infra.algorithm.core.config.AlgorithmConfiguration;
 import org.apache.shardingsphere.readwritesplitting.config.ReadwriteSplittingRuleConfiguration;
 import org.apache.shardingsphere.readwritesplitting.config.rule.ReadwriteSplittingDataSourceGroupRuleConfiguration;
+import org.apache.shardingsphere.readwritesplitting.transaction.TransactionalReadQueryStrategy;
 import org.apache.shardingsphere.sharding.api.config.ShardingRuleConfiguration;
 import org.apache.shardingsphere.sharding.api.config.rule.ShardingTableRuleConfiguration;
 import org.apache.shardingsphere.sharding.api.config.strategy.sharding.StandardShardingStrategyConfiguration;
@@ -82,9 +83,11 @@ public class ShardingSphereConfig {
                 .mapToObj(i -> {
                     final var name = SHARD_NAME + i;
                     final var replicaName = name + REPLICA_POSTFIX;
+                    // в транзакции все чтения — с primary: шаг саги читает устройство сразу после
+                    // условного UPDATE, а реплика его ещё не получила (по умолчанию DYNAMIC читал с неё)
                     return new ReadwriteSplittingDataSourceGroupRuleConfiguration(
                             name, name, Collections.singletonList(replicaName),
-                            LOAD_BALANCERS_TYPE
+                            TransactionalReadQueryStrategy.PRIMARY, LOAD_BALANCERS_TYPE
                     );
                 }).toList();
 
