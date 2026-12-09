@@ -563,6 +563,11 @@
       "realmRoles": [
         "default-roles-iot-platform"
       ],
+      "clientRoles": {
+        "orchestrator": [
+          "deviceapp.admin"
+        ]
+      },
       "notBefore": 0,
       "groups": []
     }
@@ -791,7 +796,7 @@
       "enabled": true,
       "alwaysDisplayInConsole": true,
       "clientAuthenticatorType": "client-secret",
-      "secret": "secret",
+      "secret": "EKzEMfMvm7m0P4hcjDfb9ZMstLpVbSAU",
       "redirectUris": [
         "*"
       ],
@@ -895,7 +900,7 @@
       "enabled": true,
       "alwaysDisplayInConsole": true,
       "clientAuthenticatorType": "client-secret",
-      "secret": "secret",
+      "secret": "EKzEMfMvm7m0P4hcjDfb9ZMstLpVbSAU",
       "redirectUris": [
         "*"
       ],

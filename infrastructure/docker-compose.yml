@@ -133,6 +133,12 @@ services:
         condition: service_started
       router-manager-service:
         condition: service_started
+      kafka:
+        condition: service_started
+      schema-registry:
+        condition: service_started
+      keycloak:
+        condition: service_started
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O - http://localhost:8879/actuator/health | grep -q '\"status\":\"UP\"' || exit 1" ]
       interval: 5s
@@ -566,6 +572,10 @@ services:
         condition: service_healthy
       redis-rms:
         condition: service_healthy
+      kafka:
+        condition: service_started
+      schema-registry:
+        condition: service_started
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O - http://localhost:9091/metrics || exit 1" ]
       interval: 3s
