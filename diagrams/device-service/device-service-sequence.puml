@@ -1,5 +1,5 @@
 @startuml
-title device-service: чтение, CRUD и шаг саги
+title device-service: чтение, CRUD и шаги саги
 
 actor "Клиент" as Client
 participant "SecurityConfig" as SS #lightblue
@@ -51,6 +51,20 @@ group PATCH /devices/{id}/version (шаг A саги)
   alt 0 строк
     DDS --> DC : 409 (параллельное изменение) / 404
   else 1 строка
+    DCS -> R : SET {id}
+  end
+end
+
+group POST /devices/{id}/version/rollback (компенсация)
+  DC -> SG : rollbackVersion(rollbackVersion, etag)
+  SG -> DCS : getDevice
+  alt READY, версия = rollbackVersion, etag = etag+1
+    SG --> DC : 200 (откат уже выполнен, повтор)
+  else
+    SG -> SG : etag совпадает? статус не READY? иначе 409
+    SG -> DCS : updateVersion
+    DCS -> DDS : compare-and-set
+    DDS -> DB : UPDATE ... SET status=READY, etag=etag+1\nWHERE device_id=? AND etag=? AND status<>READY
     DCS -> R : SET {id}
   end
 end

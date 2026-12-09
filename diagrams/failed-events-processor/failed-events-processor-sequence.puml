@@ -1,18 +1,23 @@
 @startuml
 title failed-events-processor: архивирование DLT
 
-queue "Kafka: *.DLT" as K
-participant "ErrorConsumer" as DC #lightblue
-participant "ErrorProcessor" as EP #lightblue
+queue "Kafka: events.DLT / device.DLT" as K
+participant "EventsErrorConsumer /\nDeviceErrorConsumer" as DC #lightblue
+participant "EventsErrorProcessor /\nDeviceErrorProcessor" as EP #lightblue
 participant "MinioUploader" as UP #lightblue
 database "MinIO" as DB
 
-K -> DC : батч DeviceError / DeviceEventError
+K -> DC : батч DeviceEventError / DeviceError
+DC -> DC : пропустить не десериализованные (null)
 loop каждая запись
   DC -> EP : ConsumerRecord
   EP -> EP : JSON + имя\n{дата}_{device|event}_{errorSource}_{topic}-{partition}-{offset}.json
   EP -> UP : uploadToMinio
-  UP -> DB : putObject (повтор с backoff при ошибке)
+  UP -> DB : putObject, trace-id в метаданных\n(повтор с backoff при ошибке)
+end
+alt MinIO недоступен и после повторов
+  UP --> DC : исключение
+  DC -> K : обработчик ошибок Spring Kafka по умолчанию:\nповтор батча, затем пропуск с логом
 end
 note right of DB
   Повторная доставка той же записи

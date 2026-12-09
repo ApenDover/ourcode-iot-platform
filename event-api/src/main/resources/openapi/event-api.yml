@@ -2,9 +2,9 @@ openapi: 3.0.3
 info:
   title: Event Service API
   version: 1.0.0
-  description: Read-only API для событий устройств (Cassandra)
+  description: Read-only API для событий устройств (Cassandra). Требуется JWT (Bearer) с ролью deviceapp.user или deviceapp.admin
 servers:
-  - url: http://localhost:8082
+  - url: http://localhost:8881
 paths:
   /api/v1/events:
     get:
@@ -16,7 +16,7 @@ paths:
           name: device_id
           required: true
           schema: { type: string }
-          description: Идентификатор устройства (partition key)
+          description: Идентификатор устройства (вместе с сутками UTC — ключ партиции device_events_by_day)
         - in: query
           name: from_timestamp
           schema: { type: integer, format: int64 }
@@ -32,7 +32,7 @@ paths:
         - in: query
           name: page_token
           schema: { type: string }
-          description: Пейджинг-токен для следующей страницы (cursor pagination) — передавать с теми же фильтрами; неверный токен — 400
+          description: Пейджинг-токен для следующей страницы (cursor pagination, по 100 событий, от новых к старым) — передавать с теми же фильтрами; неверный токен — 400
       responses:
         '200':
           description: Список событий
@@ -52,11 +52,12 @@ paths:
           name: event_id
           required: true
           schema: { type: string }
+          description: UUID события; не UUID — 400
         - in: query
           name: device_id
           required: true
           schema: { type: string }
-          description: Partition key
+          description: Идентификатор устройства; событие другого устройства — 404
       responses:
         '200':
           description: Найденное событие
@@ -71,11 +72,11 @@ components:
     Event:
       type: object
       properties:
-        event_id: { type: string,  example: "event-001" }
+        event_id: { type: string,  example: "0b6f2f9e-2c1d-4c8a-9d3e-5f1a7b2c4d6e" }
         device_id: { type: string,  example: "abc-123" }
         timestamp: { type: integer, format: int64, example: 1718920034567 }
         type: { type: string,  example: "temperature" }
-        payload: { type: string,  example: "{\"t\":26}" }
+        payload: { type: string,  example: "t=26" }
       required: [ event_id, device_id, timestamp, type, payload ]
     EventPage:
       type: object

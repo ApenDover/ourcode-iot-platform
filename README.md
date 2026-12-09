@@ -7,11 +7,13 @@
 # Быстрый старт (deploy)
 
 - Разворачивает всю систему локально в docker контейнерах
-- Настраивает роли для keycloak и nexus
-- Публикует API клиент в nexus
+- Создаёт пользователя в nexus, а в keycloak — пользователей `admin` (роль `deviceapp.admin`) и `user`
+  (`deviceapp.user`) и секреты клиентов
+- Публикует в nexus общие модули: iot-avro, iot-common, device-api, event-api, router-manager-proto-client
 
-
-  сборка локальная:
+сборка локальная (нужны JDK 24 и Go 1.25): `make boot` поднимает nexus, публикует в него модули, генерирует Go-код
+из proto и собирает jar сервисов; `make up-local` запускает compose с `docker-compose.override.yml` (образы из
+собранных jar) и настраивает keycloak:
 ```bash
    cd ./infrastructure
    cp .env.example .env
@@ -19,13 +21,18 @@
    make boot && make up-local
 ```
 
-сборка в контенерах (дольше, но надежнее):
+сборка в контейнерах (дольше, но надежнее): модули публикуются из контейнеров `docker-compose.build.yml`, сервисы
+собираются в Docker:
 ```bash
    cd ./infrastructure
    cp .env.example .env
    cd ..
    make up
 ```
+
+Общие модули публикуются в nexus как релизы версии `SHARED_VERSION` из Makefile; уже опубликованная версия
+пропускается, перезаписать её nexus не даёт — после изменения общего модуля поднять `SHARED_VERSION` и версии
+в `gradle.properties` потребителей. Сквозная проверка стенда — `infrastructure/e2e.sh`.
 
 postman коллекция тут: [postman](infrastructure/postman)
 
@@ -111,6 +118,7 @@ postman коллекция тут: [postman](infrastructure/postman)
    ```bash
    cd ./infrastructure
    cp .env.example .env
+   ```
 
 3.	Указать все необходимые credentials и переменные окружения в .env
 
@@ -123,7 +131,7 @@ postman коллекция тут: [postman](infrastructure/postman)
 | `orchestrator`            | SpringBoot service для оркестрации (бизнес логика) | `8879`         |
 | `kafka-producer`          | SpringBoot service для тестирования                | `8887`         |
 | `router`                  | GO service имитация устройства                     | -              |
-| `router-manager-service`  | GO service для работы с устройствами               | `8890`, `8891` |
+| `router-manager-service`  | GO service для работы с устройствами (gRPC, метрики) | `8890`, `8891` |
 | `failed-events-processor` | SpringBoot service для обработки сообщений в DLT   | `8880`         |
 | `event-collector`         | SpringBoot service сбор событий в cassandra        | `8888`         |
 | `event-service`           | SpringBoot service чтение событий из cassandra     | `8881`         |
@@ -142,7 +150,7 @@ postman коллекция тут: [postman](infrastructure/postman)
 | `redis-orchestrator`      | In-memory кэш с паролем (orchestrator)             | `6378`         |
 | `redis-insight`           | UI для redis (device-service)                      | `5540`         |
 | `cassandra`               | NoSQL база данных                                  | `9042`         |
-| `grafana`                 | Визуализация метрик                                | `3000`         |
+| `grafana`                 | Визуализация метрик                                | `3000` (`GRAFANA_PORT`) |
 | `prometheus`              | Мониторинг и сбор метрик                           | `9090`         |
 | `kafka-exporter`          | Экспорт метрик Kafka для Prometheus                | -              |
 | `cassandra-exporter`      | Экспорт метрик cassandra для Prometheus            | -              |
@@ -152,7 +160,7 @@ postman коллекция тут: [postman](infrastructure/postman)
 | `nexus`                   | nexus для выгрузки библиотек                       | `7777`         |
 | `loki`                    | Хранилище логов                                    | -              |
 | `tempo`                   | Хранилище трейсов                                  | `3200`         |
-| `alloy`                   | Сбор логов и трейсов (OTLP)                        | `4317`, `4318` |
+| `alloy`                   | Сбор логов и трейсов (OTLP), UI — 9080             | `4317`, `4318`, `9080` |
 | `cadvisor`                | Метрики контейнеров                                | `8180`         |
 | `node-exporter`           | Метрики хоста                                      | `9111`         |
 
@@ -345,9 +353,12 @@ API: [event-api.yml](event-service/src/main/resources/openapi/event-api.yml)
 
 ## device-collector
 
-- получает сообщения о новых и изменённых устройствах из Kafka в формате Avro (валидация через Schema Registry)
-- cохраняет/обновляет информацию о устройствах в PostgreSQL, используя шардирование через Apache ShardingSphere
-- Гарантирует идемпотентность, корректную обработку ошибок, экспортирует метрики.
+- получает из Kafka-топика device новые устройства и TECH-сигналы завершения обновления в формате Avro (валидация
+  через Schema Registry)
+- сохраняет/обновляет устройства в PostgreSQL (`t_device`) пачкой `INSERT ... ON CONFLICT`, используя шардирование
+  через Apache ShardingSphere; TECH-сигнал переводит устройство в `READY` (закрывает сагу)
+- при старте применяет Flyway-миграции на каждом primary-шарде
+- при сбое БД повторяет запись, затем отправляет устройства в device.DLT; экспортирует метрики.
 
 <details>
 
@@ -377,8 +388,12 @@ API: [event-api.yml](event-service/src/main/resources/openapi/event-api.yml)
 
 ## device-service
 
-- СRUD операции на устройствами в PostgreSQL, используя шардирование через Apache ShardingSphere
-- между приложение и базой есть redis
+- CRUD операции над устройствами в PostgreSQL, используя шардирование через Apache ShardingSphere (2 шарда по
+  `device_id`, у каждого реплика для чтения)
+- шаги саги: `PATCH /api/v1/devices/{id}/version` (версия + `UPDATING`) и `POST .../version/rollback` (откат,
+  `READY`) — compare-and-set по `etag` и статусу, конфликт — `409`
+- между приложением и базой есть redis (кэш устройств, TTL 5 минут; устройство в `UPDATING` читается из БД;
+  для CRUD отключается `DEVICE_SERVICE_REDIS_ENABLED=false`)
 - экспортирует метрики
 - api защищен keycloak
 
@@ -427,10 +442,11 @@ OpenAPI спецификация: [device-api.yml](device-api/src/main/resources
 
 ## failed-events-processor
 
-- Подписывается на Kafka Dead Letter Topic (DLT) и получает сообщения о событиях, которые не удалось обработать другими
-  сервисами.
+- Подписывается на Kafka Dead Letter Topics `events.DLT` и `device.DLT` и получает сообщения (`DeviceEventError`,
+  `DeviceError`), которые не удалось обработать другим сервисам.
 - Формирует на основе этих сообщений структурированные JSON-файлы.
-- Сохраняет полученные JSON-файлы в объектное хранилище MinIO.
+- Сохраняет полученные JSON-файлы в объектное хранилище MinIO (bucket `MINIO_BUCKET_NAME` создаётся при старте; при
+  ошибке MinIO — повтор с backoff).
 - Экспортирует метрики и healthcheck для мониторинга.
 
 <details>
@@ -454,8 +470,9 @@ OpenAPI спецификация: [device-api.yml](device-api/src/main/resources
 - Язык программирования: Java 24
 - Фреймворк: Spring Boot 3.5
 - Обмен сообщениями: Kafka
+- Сериализация: Avro (Confluent Schema Registry)
 - Хранилище: Minio
-- Тестирование и окружение: Testcontainers (Kafka, Minio)
+- Тестирование и окружение: Testcontainers (Kafka, Minio, Schema Registry)
 - Система сборки: Gradle
 
 ## router-manager-service
@@ -491,7 +508,7 @@ gRPC API на Go:
 - gRPC API, пакет `ts.andrey.routermanager`
 - Хранилище: PostgreSQL (подключение через pgx), Redis
 - Kafka (kafka-go, Avro + Schema Registry), OpenTelemetry
-- Тестирование и окружение: Testcontainers (PostgreSQL)
+- Тестирование и окружение: Testcontainers (PostgreSQL); Redis тесты берут из конфигурации (`make gotest`)
 
 proto можно найти тут [roma.proto](router-manager-service/protobuf/roma.proto)
 
@@ -512,3 +529,22 @@ jmeter .JMX брать тут: [router-manager-service.jmx](infrastructure/jmete
 - gRPC подключение к router-manager-service
 - kafka producer для публикации событий в топик events
 - OpenTelemetry: span цикла опроса и команды, traceparent в gRPC и Kafka
+
+## kafka-producer
+
+Технический сервис для ручных проверок и нагрузки:
+
+- `GET /auth/token?login=&password=` — JWT пользователя из Keycloak (password grant, клиент `device-service`)
+- `GET /api/kafka/send/generate?messageCount=&deviceCount=&saveDevice=` — генерирует события в топик events;
+  `saveDevice=true` переиспользует один пул deviceId между запросами
+- `POST /api/kafka/send` — отправляет в events переданные события (Avro `DeviceEvent`)
+- `POST /api/kafka/dlt/events/send`, `POST /api/kafka/dlt/device/send` — пишут сообщения в events.DLT / device.DLT
+  (проверка failed-events-processor)
+
+### Технологии:
+
+- Язык программирования: Java 24
+- Фреймворк: Spring Boot 3.5
+- Обмен сообщениями: REST, Apache Kafka (Avro, Confluent Schema Registry)
+- Тестирование: JUnit (генератор сообщений)
+- Система сборки: Gradle

@@ -30,7 +30,7 @@ System_Boundary(platform, "IoT-платформа") {
     Container(fep, "failed-events-processor", "Spring Boot", "DLT → JSON-объекты в MinIO")
     ContainerDb(minio, "minio", "MinIO (S3)", "Архив необработанных сообщений")
 
-    Container(kafkaProducer, "kafka-producer", "Spring Boot", "Тестовый генератор событий и выдача JWT для ручных проверок")
+    Container(kafkaProducer, "kafka-producer", "Spring Boot", "Тестовый генератор событий и DLT-сообщений, выдача JWT для ручных проверок")
 }
 
 Rel(operator, orchestrator, "REST + JWT", "HTTP :8879")
@@ -50,7 +50,7 @@ Rel(router, kafka, "STATUS / TECH события", "Kafka, Avro")
 Rel(routerManager, pgRm, "Команды и роутеры", "pgx")
 Rel(routerManager, redisRm, "Кэш роутеров", "RESP")
 
-Rel(kafkaProducer, kafka, "Сгенерированные события", "Kafka, Avro")
+Rel(kafkaProducer, kafka, "Сгенерированные события в events; тестовые сообщения в events.DLT, device.DLT", "Kafka, Avro")
 Rel(kafkaProducer, keycloak, "Получение JWT (password grant)", "HTTP")
 
 Rel(kafka, eventCollector, "events")
