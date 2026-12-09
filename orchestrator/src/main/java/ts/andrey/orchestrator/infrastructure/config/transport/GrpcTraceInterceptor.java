@@ -12,7 +12,6 @@ import io.grpc.ForwardingClientCallListener;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
-import io.opentelemetry.api.trace.Span;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -44,24 +43,6 @@ public class GrpcTraceInterceptor implements ClientInterceptor {
                 startTime = Instant.now();
                 requestHeaders = headers;
 
-                // Добавляем trace context
-                final var currentSpan = Span.current();
-                if (currentSpan.getSpanContext().isValid()) {
-                    final var traceparent = String.format("00-%s-%s-%s",
-                            currentSpan.getSpanContext().getTraceId(),
-                            currentSpan.getSpanContext().getSpanId(),
-                            currentSpan.getSpanContext().getTraceFlags().asHex());
-
-                    headers.put(Metadata.Key.of("traceparent",
-                            Metadata.ASCII_STRING_MARSHALLER), traceparent);
-
-                    final var traceState = currentSpan.getSpanContext().getTraceState();
-                    if (traceState != null && traceState.size() > 0) {
-                        headers.put(Metadata.Key.of("tracestate",
-                                Metadata.ASCII_STRING_MARSHALLER), traceState.toString());
-                    }
-                }
-
                 super.start(new ForwardingClientCallListener<RespT>() {
                     @Override
                     protected Listener<RespT> delegate() {
@@ -70,6 +51,10 @@ public class GrpcTraceInterceptor implements ClientInterceptor {
 
                     @Override
                     public void onMessage(RespT message) {
+                        if (!log.isDebugEnabled()) {
+                            super.onMessage(message);
+                            return;
+                        }
                         long duration = java.time.Duration.between(startTime, Instant.now()).toMillis();
                         Map<String, Object> logData = new HashMap<>();
                         logData.put("method", methodName);
@@ -78,9 +63,9 @@ public class GrpcTraceInterceptor implements ClientInterceptor {
                         logData.put("response", messageToString(message));
 
                         try {
-                            log.info("gRPC Response: {}", objectMapper.writeValueAsString(logData));
+                            log.debug("gRPC Response: {}", objectMapper.writeValueAsString(logData));
                         } catch (Exception e) {
-                            log.info("gRPC Response: method={}, duration={}ms", methodName, duration);
+                            log.debug("gRPC Response: method={}, duration={}ms", methodName, duration);
                         }
                         super.onMessage(message);
                     }
@@ -94,6 +79,10 @@ public class GrpcTraceInterceptor implements ClientInterceptor {
 
             @Override
             public void sendMessage(ReqT message) {
+                if (!log.isDebugEnabled()) {
+                    super.sendMessage(message);
+                    return;
+                }
                 // Структурированный лог с заголовками и телом
                 Map<String, Object> logData = new HashMap<>();
                 logData.put("method", methodName);
@@ -102,10 +91,10 @@ public class GrpcTraceInterceptor implements ClientInterceptor {
                 logData.put("body", messageToString(message));
 
                 try {
-                    log.info("gRPC Request: {}", objectMapper.writeValueAsString(logData));
+                    log.debug("gRPC Request: {}", objectMapper.writeValueAsString(logData));
                 } catch (Exception e) {
                     // Fallback на обычный лог
-                    log.info("gRPC Request: method={}, headers={}, body={}",
+                    log.debug("gRPC Request: method={}, headers={}, body={}",
                             methodName, metadataToString(requestHeaders), messageToString(message));
                 }
                 super.sendMessage(message);

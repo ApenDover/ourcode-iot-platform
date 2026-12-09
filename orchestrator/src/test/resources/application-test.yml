@@ -32,6 +32,11 @@ spring:
             client-secret: secret
             authorization-grant-type: authorization_code
             scope: openid,profile,email
+          orchestrator-service:
+            provider: keycloak
+            client-id: orchestrator
+            client-secret: secret
+            authorization-grant-type: client_credentials
   cloud:
     discovery:
       enabled: false
@@ -57,6 +62,10 @@ logging:
     org.springframework.web.filter: DEBUG
 
 orchestrator:
+  kafka:
+    auto-startup: false
+    schema-registry-url: http://localhost:8081
+    command-expired-topic: command-expired
   feign-logger:
     enabled: true
   feign:

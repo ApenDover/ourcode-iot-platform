@@ -16,7 +16,7 @@ import org.springframework.cloud.openfeign.support.FeignHttpClientProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import ts.andrey.orchestrator.infrastructure.config.security.OAuth2RequestInterceptor;
 
 import java.util.Set;
@@ -44,11 +44,6 @@ public class FeignClientConfiguration {
 
     private final FeignHttpClientProperties feignHttpClientProperties;
     private final ObjectProvider<MeterRegistry> meterRegistryProvider;
-
-    @Bean
-    public FeignTraceInterceptor feignTraceInterceptor() {
-        return new FeignTraceInterceptor();
-    }
 
     @Bean
     @Primary
@@ -93,8 +88,8 @@ public class FeignClientConfiguration {
     }
 
     @Bean
-    public OAuth2RequestInterceptor oAuth2RequestInterceptor(OAuth2AuthorizedClientService clientService) {
-        return new OAuth2RequestInterceptor(clientService);
+    public OAuth2RequestInterceptor oAuth2RequestInterceptor(OAuth2AuthorizedClientManager authorizedClientManager) {
+        return new OAuth2RequestInterceptor(authorizedClientManager);
     }
 
     private void registerPoolMetrics(PoolingHttpClientConnectionManager connectionManager) {

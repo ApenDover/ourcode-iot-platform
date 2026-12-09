@@ -13,6 +13,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import ts.andrey.orchestrator.domain.exception.DeviceStateConflictException;
 import ts.andrey.orchestrator.domain.exception.IdempotencyConflictException;
 
 /**
@@ -37,7 +38,7 @@ public class HttpStatusUtil {
         if (ex instanceof StatusRuntimeException grpcException) {
             return fromGrpc(grpcException.getStatus());
         }
-        if (ex instanceof IdempotencyConflictException) {
+        if (ex instanceof IdempotencyConflictException || ex instanceof DeviceStateConflictException) {
             return HttpStatus.CONFLICT;
         }
         if (ex instanceof MethodArgumentNotValidException

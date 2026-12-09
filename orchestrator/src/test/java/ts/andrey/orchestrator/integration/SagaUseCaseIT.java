@@ -4,15 +4,18 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import io.grpc.Status;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ts.andrey.orchestrator.application.port.RouterManagerGrpcPort;
+import ts.andrey.orchestrator.domain.command.UpdateVersionCommand;
 import ts.andrey.orchestrator.dto.ApiV1DevicesDeviceIdVersionPost200Response;
 import ts.andrey.orchestrator.dto.ApiV1DevicesDeviceIdVersionPost502Response;
 import ts.andrey.orchestrator.dto.ApiV1DevicesDeviceIdVersionPostRequest;
+import ts.andrey.orchestrator.dto.SendCommandRequest;
 import ts.andrey.orchestrator.dto.SendCommandResponse;
 import ts.andrey.orchestrator.testutils.ReadJsonFileUtil;
 
@@ -115,7 +118,11 @@ class SagaUseCaseIT extends BaseIntegrationTest {
         verify(1, getRequestedFor(urlEqualTo("/api/v1/devices/DEV-001")));
         verify(1, patchRequestedFor(urlEqualTo("/api/v1/devices/DEV-001/version")));
 
-        verify(routerManagerGrpcPort, times(1)).sendCommand(any());
+        // в команде едет всё для отката, если она протухнет в router-manager-service
+        final var commandCaptor = ArgumentCaptor.forClass(SendCommandRequest.class);
+        verify(routerManagerGrpcPort, times(1)).sendCommand(commandCaptor.capture());
+        assertEquals("UPDATE_VERSION", commandCaptor.getValue().getCommandType());
+        assertEquals(new UpdateVersionCommand("1.1.1", "0.0.0", 1L), commandCaptor.getValue().getPayload());
         verifyNoMoreInteractions(routerManagerGrpcPort);
     }
 

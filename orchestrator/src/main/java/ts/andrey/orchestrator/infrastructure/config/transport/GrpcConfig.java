@@ -2,6 +2,8 @@ package ts.andrey.orchestrator.infrastructure.config.transport;
 
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import io.micrometer.core.instrument.binder.grpc.ObservationGrpcClientInterceptor;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,10 +18,13 @@ public class GrpcConfig {
     private int routerManagerPort;
 
     @Bean
-    public ManagedChannel routerManagerChannel(GrpcTraceInterceptor grpcTraceInterceptor) {
+    public ManagedChannel routerManagerChannel(GrpcTraceInterceptor grpcTraceInterceptor,
+                                               ObservationRegistry observationRegistry) {
+        // интерсепторы вызываются в обратном порядке: сначала observation (client span + traceparent),
+        // потом логирование
         return ManagedChannelBuilder
                 .forAddress(routerManagerHost, routerManagerPort)
-                .intercept(grpcTraceInterceptor)
+                .intercept(grpcTraceInterceptor, new ObservationGrpcClientInterceptor(observationRegistry))
                 .usePlaintext()
                 .build();
     }

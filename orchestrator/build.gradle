@@ -59,12 +59,19 @@ dependencies {
     implementation 'org.springframework.cloud:spring-cloud-starter-circuitbreaker-reactor-resilience4j'
     implementation 'org.springframework.cloud:spring-cloud-starter-openfeign'
     implementation "io.github.openfeign:feign-httpclient:${feignClient}"
+    // клиентские span и метрики Feign через Micrometer Observation (spring.cloud.openfeign.micrometer)
+    implementation "io.github.openfeign:feign-micrometer:${feignClient}"
 
     // ============= OBSERVABILITY (TRACING & METRICS) =============
     implementation "io.opentelemetry:opentelemetry-exporter-otlp"
     implementation "io.micrometer:micrometer-tracing-bridge-otel"
     implementation "io.micrometer:micrometer-observation"
     implementation 'io.micrometer:micrometer-registry-prometheus'
+
+    // ============= KAFKA =============
+    implementation 'org.springframework.kafka:spring-kafka'
+    implementation "io.confluent:kafka-avro-serializer:${confluentVersion}"
+    implementation "ts.andrey:iot-avro:${iotAvro}"
 
     // ============= ВНЕШНИЕ API =============
     implementation "ts.andrey:event-api:${eventApi}"

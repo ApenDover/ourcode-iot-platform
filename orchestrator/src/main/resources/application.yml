@@ -56,6 +56,11 @@ management:
 spring:
   application:
     name: orchestrator
+  threads:
+    virtual:
+      # orchestrator почти всё время ждёт device-service/event-service/router-manager: на виртуальных
+      # потоках ожидание не держит поток Tomcat (лимит в 48 потоков переставал быть потолком саг)
+      enabled: ${ORCHESTRATOR_VIRTUAL_THREADS_ENABLED:true}
   cloud:
     openfeign:
       httpclient:
@@ -67,6 +72,8 @@ spring:
         connection-timeout: 100
         connection-request-timeout: 160
         read-timeout-ms: 1000
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
   data:
     redis:
       host: ${REDIS_ORCHESTRATOR_HOST}
@@ -81,6 +88,12 @@ spring:
             client-secret: ${APP_CLIENT_ORCHESTRATOR_SECRET_KEYCLOAK:EKzEMfMvm7m0P4hcjDfb9ZMstLpVbSAU}
             authorization-grant-type: ${APP_CLIENT_AUTH_TYPE_KEYCLOAK:authorization_code}
             scope: openid,profile,email
+          # сервисный аккаунт для фоновой работы без пользователя (компенсация протухших команд)
+          orchestrator-service:
+            provider: keycloak
+            client-id: ${APP_CLIENT_ID_ORCHESTRATOR_KEYCLOAK:orchestrator}
+            client-secret: ${APP_CLIENT_ORCHESTRATOR_SECRET_KEYCLOAK:EKzEMfMvm7m0P4hcjDfb9ZMstLpVbSAU}
+            authorization-grant-type: client_credentials
         provider:
           keycloak:
             issuer-uri: http://keycloak:8080/realms/iot-platform
@@ -91,7 +104,8 @@ spring:
           audiences: device-service,orchestrator,account
 
 orchestrator:
-  print-log: true
+  # полные тела и заголовки каждого запроса в INFO — для отладки; под нагрузкой это заметная доля CPU и логов
+  print-log: ${ORCHESTRATOR_PRINT_LOG:false}
   feign-logger:
     enabled: false
   integration:
@@ -103,6 +117,9 @@ orchestrator:
       host: router-manager-service
       port: 9092
       deadline-ms: ${ORCHESTRATOR_ROUTER_MANAGER_DEADLINE_MS:5000}
+  kafka:
+    schema-registry-url: ${SPRING_KAFKA_CONSUMER_PROPERTIES_SCHEMA_REGISTRY_URL:http://schema-registry:8081}
+    command-expired-topic: ${SPRING_KAFKA_TEMPLATE_COMMAND_EXPIRED_TOPIC:command-expired}
   redis:
     enabled: ${ORCHESTRATOR_REDIS_ENABLED:true}
     ttl-minutes: 5

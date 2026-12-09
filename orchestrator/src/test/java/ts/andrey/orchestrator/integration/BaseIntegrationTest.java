@@ -19,8 +19,6 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.images.builder.Transferable;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
 import java.net.URI;
@@ -44,7 +42,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
                 "orchestrator.redis.enabled=true"
         }
 )
-@Testcontainers
 @ActiveProfiles("test")
 @AutoConfigureWireMock(port = 0)
 public abstract class BaseIntegrationTest {
@@ -58,12 +55,10 @@ public abstract class BaseIntegrationTest {
 
     private static final Network NETWORK = Network.newNetwork();
 
-    @Container
     public static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
             .withNetwork(NETWORK)
             .withExposedPorts(6379);
 
-    @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16")
             .withDatabaseName("keycloak")
             .withUsername("test")
@@ -72,7 +67,6 @@ public abstract class BaseIntegrationTest {
             .withNetwork(NETWORK)
             .withNetworkAliases("postgres");
 
-    @Container
     static final GenericContainer<?> KEYCLOAK;
 
     static {
@@ -100,6 +94,13 @@ public abstract class BaseIntegrationTest {
             throw new RuntimeException(e);
         }
     }
+
+    /**
+     * Контейнеры общие на весь прогон: Spring кеширует контекст между тестовыми классами, и если
+     * перезапускать Keycloak на каждый класс, закешированный контекст проверяет JWT по адресу уже
+     * остановленного контейнера. Останавливает их Ryuk при завершении JVM.
+     */
+    private static boolean containersReady;
 
     @Autowired
     protected RestTemplate restTemplate;
@@ -258,13 +259,17 @@ public abstract class BaseIntegrationTest {
     }
 
     @BeforeAll
-    static void init() throws Exception {
+    static synchronized void init() throws Exception {
+        if (containersReady) {
+            return;
+        }
         REDIS.start();
         POSTGRES.start();
         KEYCLOAK.start();
         System.setProperty("keycloak.auth-server-url", getAuthServerUrl());
         runUserSetupScript();
         runRolesSetupScript();
+        containersReady = true;
     }
 
     private static String getAuthServerUrl() {
