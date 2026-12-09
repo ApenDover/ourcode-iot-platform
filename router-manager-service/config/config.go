@@ -62,7 +62,7 @@ func LoadConfig() *Config {
 		DbConnectionTimeout:    getEnvOrDefault("APP_ROUTER_MANAGER_CONNECTION_TIMEOUT", "5"),
 		MetricsPort:            getEnvOrDefault("APP_ROUTER_MANAGER_METRICS_PORT", "9091"),
 		GRPCPort:               getEnvOrDefault("APP_ROUTER_MANAGER_GRPC_PORT", "9092"),
-		KafkaBootstrapServers:  getEnvOrDefault("SPRING_KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
+		KafkaBootstrapServers:  getEnvOrDefault("SPRING_KAFKA_BOOTSTRAP_SERVERS", "localhost:9094"),
 		SchemaRegistryURL:      getEnvOrDefault("SPRING_KAFKA_PRODUCER_PROPERTIES_SCHEMA_REGISTRY_URL", "http://localhost:8081"),
 		CommandExpiredTopic:    getEnvOrDefault("SPRING_KAFKA_TEMPLATE_COMMAND_EXPIRED_TOPIC", "command-expired"),
 	}

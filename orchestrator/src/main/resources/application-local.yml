@@ -46,7 +46,7 @@ spring:
         connection-request-timeout: 1000
         read-timeout-ms: 3000
   kafka:
-    bootstrap-servers: localhost:9093
+    bootstrap-servers: localhost:9094
   data:
     redis:
       host: localhost

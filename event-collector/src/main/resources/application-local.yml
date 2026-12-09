@@ -39,7 +39,7 @@ spring:
   application:
     name: event-collector
   kafka:
-    bootstrap-servers: localhost:9093
+    bootstrap-servers: localhost:9094
     template:
       events:
         topic: events

@@ -35,22 +35,24 @@ postman коллекция тут: [postman](infrastructure/postman)
 
 - puml диаграммы в аннотации C4 можно найти в папке [diagrams](diagrams)
 - инфраструктурные сервисы описаны в `docker-compose.yml`, см. папку [infrastructure](infrastructure)
-- [kafka-producer](kafka-producer) технический сервис для тестирования. Умеет выдавать JWT для device-service и
-  orchestrator, умеет
-  генерировать события в топик events
-- [event-collector](event-collector) сервис подписывается на kafka topic events, сохраняет события в cassandra, все
-  уникальные deviceId складывает в отдельный топик devices
-- [device-collector](device-collector) сервис подписывается на kafka topic devices, сохраняет их в postgres,
-  шардированную по deviceId
-- [device-service](device-service) сервис для CRUD операций с Device, подключен к в postgres, шардированной по deviceId.
-  Защищен через keycloak. Есть redis.
-- [event-service](event-service) сервис для получения собыий из cassndra собранных event-collector
-- [orchestrator](orchestrator) оркестрация для работы бизнес кейсов с системой; Получить список устройств, событий,
-  отправить команды на устройство;
-- [router-manager-service](router-manager-service) сервис для взаимодействия с устройствами. Отправляет команды, хранит
-  статусы команд
-- [router](router) пример логики устройства. С заданным периодом отправляет события в kafka, принимает команды от
-  router-manager-service
+- [kafka-producer](kafka-producer) технический сервис для тестирования: выдаёт JWT пользователя (для orchestrator,
+  device-service, event-service), генерирует события в топик events и сообщения в DLT
+- [event-collector](event-collector) подписывается на топик events, сохраняет события в Cassandra, новые устройства и
+  TECH-события публикует в топик device
+- [device-collector](device-collector) подписывается на топик device, сохраняет устройства в Postgres, шардированный
+  по deviceId; TECH-событие закрывает сагу (status=READY)
+- [device-service](device-service) CRUD устройств и шаги саги в Postgres, шардированном по deviceId; кэш в Redis;
+  защищён Keycloak
+- [event-service](event-service) чтение событий из Cassandra, собранных event-collector; защищён Keycloak
+- [failed-events-processor](failed-events-processor) читает events.DLT и device.DLT и архивирует сообщения в MinIO
+- [orchestrator](orchestrator) единая точка входа: устройства, события, команды, сага обновления версии и её откат
+  по протуханию команды
+- [router-manager-service](router-manager-service) очередь команд роутерам (gRPC): хранит команды и их статусы,
+  протухшие команды публикует в топик command-expired
+- [router](router) имитация устройства: опрашивает и подтверждает команды router-manager-service, публикует события
+  в Kafka
+- общие модули: [iot-avro](iot-avro) (Avro-схемы и расчёт суток партиции событий), [iot-common](iot-common)
+  (Kafka-продюсеры, DLT, batch-трейсинг), [device-api](device-api) и [event-api](event-api) (OpenAPI-клиенты)
 
 Общая схема: ![iot-system.png](diagrams/common/iot-system.png)
 
@@ -124,9 +126,10 @@ postman коллекция тут: [postman](infrastructure/postman)
 | `router-manager-service`  | GO service для работы с устройствами               | `8890`, `8891` |
 | `failed-events-processor` | SpringBoot service для обработки сообщений в DLT   | `8880`         |
 | `event-collector`         | SpringBoot service сбор событий в cassandra        | `8888`         |
+| `event-service`           | SpringBoot service чтение событий из cassandra     | `8881`         |
 | `device-collector`        | SpringBoot service сбор device в postgress         | `8889`         |
 | `device-service`          | SpringBoot service CRUD device в postgress         | `8886`         |
-| `kafka`                   | Брокер Kafka (cp-kafka 7.6, KRaft)                 | `9092`         |
+| `kafka`                   | Брокер Kafka (cp-kafka 7.6, KRaft); с хоста — 9094 | `9094`         |
 | `schema-registry`         | Схемы Avro для Kafka                               | `8081`         |
 | `minio`                   | S3-хранилище совместимое с AWS                     | `9000`, `9001` |
 | `postgres1`               | База данных PostgreSQL master 1                    | `5431`         |
@@ -141,11 +144,11 @@ postman коллекция тут: [postman](infrastructure/postman)
 | `cassandra`               | NoSQL база данных                                  | `9042`         |
 | `grafana`                 | Визуализация метрик                                | `3000`         |
 | `prometheus`              | Мониторинг и сбор метрик                           | `9090`         |
-| `kafka-exporter`          | Экспорт метрик Kafka для Prometheus                | `9308`         |
-| `cassandra-exporter`      | Экспорт метрик cassandra для Prometheus            | `9500`         |
+| `kafka-exporter`          | Экспорт метрик Kafka для Prometheus                | -              |
+| `cassandra-exporter`      | Экспорт метрик cassandra для Prometheus            | -              |
 | `postgres-exporter`       | Экспорт метрик postgres для Prometheus             | `9187`         |
 | `kafka-ui`                | Kafka-UI для удобства просмотра                    | `8099`         |
-| `keycloak`                | IAM, JWT для orchestrator и device-service         | `7878`         |
+| `keycloak`                | IAM, JWT для orchestrator, device-service и event-service | `7878`  |
 | `nexus`                   | nexus для выгрузки библиотек                       | `7777`         |
 | `loki`                    | Хранилище логов                                    | -              |
 | `tempo`                   | Хранилище трейсов                                  | `3200`         |
@@ -237,8 +240,9 @@ postman коллекция тут: [postman](infrastructure/postman)
 
 ### Процесс
 
-- взаимодействует с device-service, event-service, router-manager-service
-- реализует логику распределенныз транзакций (SAGA) для обновления версии устройста
+- взаимодействует с device-service и event-service (REST/Feign, JWT пользователя), router-manager-service (gRPC)
+- реализует сагу обновления версии устройства с компенсацией и идемпотентностью (Redis)
+- по событию command-expired из Kafka откатывает устройство под сервисным аккаунтом (client_credentials)
 - api закрыт с помощью keycloak
 
 API: [orchestrator-api.yml](orchestrator/src/main/resources/openapi/orchestrator-api.yml)
@@ -264,8 +268,9 @@ API: [orchestrator-api.yml](orchestrator/src/main/resources/openapi/orchestrator
 ### Технологии:
 - Язык программирования: Java 24
 - Фреймворк: Spring Boot 3.5
-- Обмен сообщениями: REST
+- Обмен сообщениями: REST, gRPC, Apache Kafka (Avro)
 - keycloak
+- Тестирование и окружение: Testcontainers (Redis, Postgres, Keycloak), WireMock
 - Система сборки: Gradle
 
 ## event-collector
@@ -334,7 +339,8 @@ API: [event-api.yml](event-service/src/main/resources/openapi/event-api.yml)
 - Фреймворк: Spring Boot 3.5
 - Обмен сообщениями: REST
 - Хранилище: Apache Cassandra
-- Тестирование и окружение: Testcontainers (Kafka, Cassandra, Schema Registry)
+- keycloak (resource server)
+- Тестирование и окружение: Testcontainers (Cassandra)
 - Система сборки: Gradle
 
 ## device-collector
@@ -457,9 +463,11 @@ OpenAPI спецификация: [device-api.yml](device-api/src/main/resources
 gRPC API на Go:
 
 - Позволяет отправлять команды одному или всем роутерам.
-- Сохраняет команды и статус их обработки в PostgreSQL.
-- Отдаёт роутерам команды по их router_id по запросу.
-- Принимает подтверждение выполнения команд от роутеров
+- Сохраняет команды и статус их обработки в PostgreSQL, кэш serial → router id в Redis.
+- Отдаёт роутерам команды по их серийному номеру (`router_serial`) по запросу.
+- Принимает подтверждение выполнения команд от роутеров.
+- Команды без подтверждения дольше `APP_ROUTER_MANAGER_SENT_EXPIRED` / `APP_ROUTER_MANAGER_PENDING_EXPIRED` публикует
+  в топик command-expired и переводит в ERROR.
 
 <details>
 
@@ -480,8 +488,9 @@ gRPC API на Go:
 ### Технологии:
 
 - Язык программирования: Go 1.25
-- gRPC API с namespace /api/v1
-- Хранилище: PostgreSQL (подключение через pgx)
+- gRPC API, пакет `ts.andrey.routermanager`
+- Хранилище: PostgreSQL (подключение через pgx), Redis
+- Kafka (kafka-go, Avro + Schema Registry), OpenTelemetry
 - Тестирование и окружение: Testcontainers (PostgreSQL)
 
 proto можно найти тут [roma.proto](router-manager-service/protobuf/roma.proto)
@@ -493,12 +502,13 @@ jmeter .JMX брать тут: [router-manager-service.jmx](infrastructure/jmete
 Имитация устройства
 
 - С заданным интервалом запрашивает команды у router-manager-service
-- При получении команды отправляет подтверждение выполнения
-- С заданным интервалом публикует события в kafka
-- Роутер имеет хардкод серийный номер
+- При получении команды публикует TECH-событие в Kafka и только после успешной отправки подтверждает команду
+- С заданным интервалом публикует события STATUS в kafka
+- Серийный номер — `ROUTER_SERIAL` (без него — случайный ULID при старте)
 
 ### Технологии:
 
 - Язык программирования: Go 1.25
 - gRPC подключение к router-manager-service
-- kafka producer для публикации событий в топик
+- kafka producer для публикации событий в топик events
+- OpenTelemetry: span цикла опроса и команды, traceparent в gRPC и Kafka

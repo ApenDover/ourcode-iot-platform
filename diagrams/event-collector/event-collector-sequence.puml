@@ -18,7 +18,7 @@ DEC -> F : события (без битых записей)
 F -> DS : sendUniqueDeviceids
 DS -> DD : getUniqueDevices
 DD -> CACHE : известен ли deviceId
-DD -> DB : SELECT deviceIds WHERE id IN (...)
+DD -> DB : SELECT deviceIds WHERE id IN (...)\nпорциями по 100, до 8 параллельно
 DD --> DS : новые устройства
 DS -> OUT : device: новые + TECH (update=true), ожидание отправки
 DS -> DD : markAsKnown(новые)
