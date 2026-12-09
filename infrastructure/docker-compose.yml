@@ -136,7 +136,7 @@ services:
       kafka:
         condition: service_started
       schema-registry:
-        condition: service_started
+        condition: service_healthy
       keycloak:
         condition: service_started
     healthcheck:
@@ -274,7 +274,7 @@ services:
       cassandra-exporter:
         condition: service_started
       schema-registry:
-        condition: service_started
+        condition: service_healthy
       grafana:
         condition: service_started
       failed-events-processor:
@@ -374,14 +374,9 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:
-      test: |
-        timeout 10 bash -c '
-          # Проверяем, что порт слушает
-          nc -z localhost 9092 || exit 1
-          # Проверяем, что Kafka API доступен
-          kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1 || exit 1
-        '
-      interval: 30s
+      # в образе cp-kafka нет nc, а утилиты Kafka — без суффикса .sh
+      test: [ "CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 >/dev/null 2>&1 || exit 1" ]
+      interval: 10s
       timeout: 20s
       retries: 5
       start_period: 90s
@@ -412,12 +407,18 @@ services:
       - "8081:8081"
     depends_on:
       kafka:
-        condition: service_started
+        condition: service_healthy
     environment:
       SCHEMA_REGISTRY_HOST_NAME: schema-registry
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:9092
     volumes:
       - schema-registry-data:/var/lib/schema-registry
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -sf http://localhost:8081/subjects >/dev/null || exit 1" ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
     networks:
       - iot_network
 
@@ -577,7 +578,7 @@ services:
       kafka:
         condition: service_started
       schema-registry:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O - http://localhost:9091/metrics || exit 1" ]
       interval: 3s
@@ -742,7 +743,7 @@ services:
   grafana:
     image: grafana/grafana:11.0.0  # Конкретная версия
     ports:
-      - 3000:3000
+      - ${GRAFANA_PORT:-3000}:3000
     container_name: grafana
     restart: unless-stopped
     volumes:

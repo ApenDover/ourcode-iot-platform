@@ -21,7 +21,7 @@ GENPROTO_DIR_SERVER := $(PROJECT_ROOT)/router-manager-service/internal/ports/gen
 GENPROTO_DIR_CLIENT := $(PROJECT_ROOT)/router/internal/ports/genproto
 PROTO_FILES := $(wildcard $(PROTO_DIR)/*.proto)
 
-.PHONY: up up-eco up-eco-local down downv downv-wire restart logs logss help exec logs- proto-gen jmeter-all-quick
+.PHONY: up publish-shared up-eco up-eco-local down downv downv-wire restart logs logss help exec logs- proto-gen jmeter-all-quick
 
 help: ## Показать список доступных команд
 	@echo "Usage: make <command>\n"
@@ -33,64 +33,37 @@ help: ## Показать список доступных команд
 	@echo "  \033[36mset-log-<level>-<port>\033[0m  	Установить логирование (пример: make set-log-debug-8080)"
 	@echo "  \033[36mupdate-<service>\033[0m  		Пересобрать проект и развернуть контейнер"
 
-up: proto-gen clear  ## Запустить контейнеры в фоне
+# Общие модули публикуются в nexus как релизы: перезалить ту же версию nexus не даёт, поэтому при изменении
+# общего модуля поднимать SHARED_VERSION (и версии у потребителей в gradle.properties)
+SHARED_VERSION := 1.1.0
+SHARED_MODULES := iot-common device-api event-api router-manager-proto-client
+NEXUS_RELEASES := http://localhost:7777/repository/maven-releases/ts/andrey
+
+publish-shared: proto-gen clear  ## Поднять nexus и опубликовать общие модули
 	$(DC) up nexus -d
 	@echo "⏳ Жду пока контейнер nexus станет healthy..."
 	@until [ $$(docker inspect --format='{{.State.Health.Status}}' nexus) = "healthy" ]; do \
 		echo "жду.." & sleep 10; \
 	done
 	@sleep 5;
-	$(DCB) up -d iot-avro
-	@until curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-avro/1.0.0/iot-avro-1.0.0.pom >/dev/null 2>&1; do \
-		echo "жду публикацию iot-avro.." & sleep 5; \
+	@for m in iot-avro $(SHARED_MODULES); do \
+		if curl -s -f $(NEXUS_RELEASES)/$$m/$(SHARED_VERSION)/$$m-$(SHARED_VERSION).pom >/dev/null 2>&1; then \
+			echo "$$m:$(SHARED_VERSION) уже в nexus"; \
+		else \
+			$(DCB) up --build --exit-code-from $$m $$m || exit 1; \
+		fi; \
 	done
-	$(DCB) up -d iot-common
-	$(DCB) up -d device-api
-	$(DCB) up -d router-manager-proto-client
-	@until curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-common/1.0.0/iot-common-1.0.0.pom >/dev/null 2>&1; do \
-    	echo "жду публикацию iot-common.." & sleep 10; \
-    done
-	$(DC) up -d
+
+up: publish-shared  ## Запустить контейнеры в фоне
+	$(DC) up -d --build
 	@make keycloak-setup-users
 
-up-eco: proto-gen clear  ## Запустить контейнеры в фоне (eco-режим)
-	$(DC) up nexus -d
-	@echo "⏳ Жду пока контейнер nexus станет healthy..."
-	@until [ $$(docker inspect --format='{{.State.Health.Status}}' nexus) = "healthy" ]; do \
-		echo "жду.." & sleep 10; \
-	done
-	@sleep 5;
-	$(DCB) up -d iot-avro
-	@until curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-avro/1.0.0/iot-avro-1.0.0.pom >/dev/null 2>&1; do \
-		echo "жду публикацию iot-avro.." & sleep 5; \
-	done
-	$(DCB) up -d iot-common
-	$(DCB) up -d device-api
-	$(DCB) up -d router-manager-proto-client
-	@until curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-common/1.0.0/iot-common-1.0.0.pom >/dev/null 2>&1; do \
-    	echo "жду публикацию iot-common.." & sleep 10; \
-    done
-	$(DCE) up -d
+up-eco: publish-shared  ## Запустить контейнеры в фоне (eco-режим)
+	$(DCE) up -d --build
 	@make keycloak-setup-users
 
-up-wire: proto-gen clear  ## Запустить контейнеры в фоне
-	$(DC) up nexus -d
-	@echo "⏳ Жду пока контейнер nexus станет healthy..."
-	@until [ $$(docker inspect --format='{{.State.Health.Status}}' nexus) = "healthy" ]; do \
-		echo "жду.." & sleep 10; \
-	done
-	@sleep 5;
-	$(DCB) up -d iot-avro
-	@until curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-avro/1.0.0/iot-avro-1.0.0.pom >/dev/null 2>&1; do \
-		echo "жду публикацию iot-avro.." & sleep 5; \
-	done
-	$(DCB) up -d iot-common
-	$(DCB) up -d device-api
-	$(DCB) up -d router-manager-proto-client
-	@until curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-common/1.0.0/iot-common-1.0.0.pom >/dev/null 2>&1; do \
-    	echo "жду публикацию iot-common.." & sleep 10; \
-    done
-	$(DC_WIRE) up -d
+up-wire: publish-shared  ## Запустить контейнеры в фоне
+	$(DC_WIRE) up -d --build
 	@make keycloak-setup-users
 
 up-eco-local: clear ## Запустить все контейнеры в фоне
@@ -199,34 +172,34 @@ publish-nexus:
 	done
 	@sleep 5;
 	@echo "Выгружаю api"
-	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/device-api/1.0.0/device-api-1.0.0.pom >/dev/null 2>&1; then \
+	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/device-api/$(SHARED_VERSION)/device-api-$(SHARED_VERSION).pom >/dev/null 2>&1; then \
 		echo "device-api уже опубликован, пропускаем публикацию"; \
 	else \
 		echo "device-api не найден, выполняем публикацию Gradle..."; \
 		cd device-api && env -u NEXUS_URL -u NEXUS_USER -u NEXUS_PASSWORD ./gradlew clean build publish; \
 	fi
-	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/event-api/1.0.0/event-api-1.0.0.pom >/dev/null 2>&1; then \
+	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/event-api/$(SHARED_VERSION)/event-api-$(SHARED_VERSION).pom >/dev/null 2>&1; then \
 		echo "event-api уже опубликован, пропускаем публикацию"; \
 	else \
 		echo "event-api не найден, выполняем публикацию Gradle..."; \
 		cd event-api && env -u NEXUS_URL -u NEXUS_USER -u NEXUS_PASSWORD ./gradlew clean build publish; \
 	fi
 	@echo "Выгружаю avro"
-	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-avro/1.0.0/iot-avro-1.0.0.pom >/dev/null 2>&1; then \
+	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-avro/$(SHARED_VERSION)/iot-avro-$(SHARED_VERSION).pom >/dev/null 2>&1; then \
 		echo "iot-avro уже опубликован, пропускаем публикацию"; \
 	else \
 		echo "iot-avro не найден, выполняем публикацию Gradle..."; \
 		cd iot-avro && env -u NEXUS_URL -u NEXUS_USER -u NEXUS_PASSWORD ./gradlew clean build publish; \
 	fi
 	@echo "Выгружаю common"
-	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-common/1.0.0/iot-common-1.0.0.pom >/dev/null 2>&1; then \
+	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/iot-common/$(SHARED_VERSION)/iot-common-$(SHARED_VERSION).pom >/dev/null 2>&1; then \
 		echo "iot-common уже опубликован, пропускаем публикацию"; \
 	else \
 		echo "iot-common не найден, выполняем публикацию Gradle..."; \
 		cd iot-common && env -u NEXUS_URL -u NEXUS_USER -u NEXUS_PASSWORD ./gradlew clean build publish; \
 	fi
 	@echo "Выгружаю proto"
-	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/router-manager-proto-client/1.0.0/router-manager-proto-client-1.0.0.pom >/dev/null 2>&1; then \
+	@if curl -s -f http://localhost:7777/repository/maven-releases/ts/andrey/router-manager-proto-client/$(SHARED_VERSION)/router-manager-proto-client-$(SHARED_VERSION).pom >/dev/null 2>&1; then \
 		echo "router-manager-proto-client уже опубликован, пропускаем публикацию"; \
 	else \
 		echo "router-manager-proto-client не найден, выполняем публикацию Gradle..."; \
